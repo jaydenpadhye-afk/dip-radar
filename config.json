@@ -1,7 +1,10 @@
 {
-  "startDate": null,
+  "startDate": "2026-11-27",
   "credit": 10,
-  "startCash": { "mega": 10000, "gen": 10000 },
+  "startCash": {
+    "mega": 10000,
+    "gen": 10000
+  },
   "window": 7,
   "entryDrop": 10,
   "entryCredits": 5,
