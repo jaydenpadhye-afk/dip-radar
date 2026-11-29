@@ -76,13 +76,13 @@ pre,.scroll{overflow-x:auto}
 </head>
 <body>
 <header class="band top"><div class="wrap">
-  <div class="brand"><h1>Dip Radar</h1><span id="modeTag" class="mode">Sample data</span></div>
+  <div class="brand"><h1>Dip Radar</h1><span id="modeTag" class="mode">Not scanned yet</span></div>
   <div class="read">
-    <div class="dial"><p>Dips waiting for your call</p><div id="dipCount" class="big">0</div><p id="dipHint">Solid companies that just dropped more than the market</p></div>
+    <div class="dial"><p>Dips waiting for your call</p><div id="dipCount" class="big">0</div><p id="dipHint">Solid companies that dropped on their own, not with the market or their industry</p></div>
     <div class="strips">
       <div class="strip"><span>Passed the safety filter</span><b id="sSafe">0</b></div>
       <div class="strip"><span>Excluded as risky</span><b id="sOut">0</b></div>
-      <div class="strip"><span>Typical stock, last 5 days</span><b id="sMkt">0%</b></div>
+      <div class="strip"><span id="sMktL">S&amp;P 500 (SPY), last 5 days</span><b id="sMkt">0%</b></div>
       <div class="strip"><span>Paper portfolio (fake money)</span><b id="sPort">$0</b></div>
     </div>
   </div>
@@ -104,58 +104,43 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const store={get(k,d){try{const v=localStorage.getItem('dipradar_'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('dipradar_'+k,JSON.stringify(v))}catch(e){}}};
 const num=v=>typeof v==='number'&&isFinite(v)?v:null;
 const money=v=>(v<0?'-':'')+'$'+Math.abs(v).toLocaleString('en-US',{maximumFractionDigits:0});
-const pct=v=>v==null?'?':(v>0?'+':'')+v.toFixed(1)+'%';
+const pct=v=>{if(v==null)return '?';const r=Math.round(v*10)/10;return (r>0?'+':'')+(r===0?0:r).toFixed(1)+'%'};
 const today=()=>new Date().toLocaleDateString('en-CA');
+const median=a=>{a=a.filter(v=>v!=null).sort((x,y)=>x-y);if(!a.length)return null;const m=Math.floor(a.length/2);return a.length%2?a[m]:(a[m-1]+a[m])/2};
 
-const DEF_RULES={minCap:10,maxDE:2,needProfit:true,minCov:3,dip:8,mkt:2,buy:1000,start:10000};
-const NAMES={NVDA:'NVIDIA',AAPL:'Apple',MSFT:'Microsoft',GOOGL:'Alphabet',AMZN:'Amazon',META:'Meta',AVGO:'Broadcom',TSM:'Taiwan Semiconductor',KO:'Coca-Cola',PEP:'PepsiCo',PG:'Procter & Gamble',WMT:'Walmart',COST:'Costco',MCD:"McDonald's",JNJ:'Johnson & Johnson',LLY:'Eli Lilly',ABBV:'AbbVie',JPM:'JPMorgan Chase',V:'Visa',MA:'Mastercard','BRK.B':'Berkshire Hathaway',XOM:'ExxonMobil',CVX:'Chevron',CAT:'Caterpillar',SNDK:'Sandisk',MU:'Micron',ORCL:'Oracle'};
-const DEF_TICKERS=Object.keys(NAMES).join(' ');
-
-// Sample data: made-up companies, so no fake news is ever shown about real ones.
-const DEMO=[
- {t:'NWB',n:'Northwind Beverages',p:61.2,cap:240,de:1.4,pm:22,cov:18,r5:-11.4,news:[{h:'CEO steps down after reports of personal misconduct at a private event',s:'Sample Wire'},{h:'Company says quarterly sales and guidance are unchanged',s:'Sample Times'}]},
- {t:'HLX',n:'Helix Chips',p:412.5,cap:1900,de:0.3,pm:48,cov:90,r5:-9.2,news:[{h:'Founder criticized over offensive remarks in a podcast interview',s:'Sample Wire'},{h:'Board reaffirms full-year outlook',s:'Sample Daily'}]},
- {t:'BRV',n:'Brightvale Medical',p:88.0,cap:65,de:0.9,pm:14,cov:12,r5:-13.6,news:[{h:'Regulator opens probe into how the company reported revenue',s:'Sample Times'},{h:'Two senior finance executives placed on leave',s:'Sample Wire'}]},
- {t:'ORX',n:'Orix Foods',p:47.3,cap:38,de:1.1,pm:9,cov:9,r5:-8.7,news:[{h:'Nationwide recall of frozen meals after contamination reports',s:'Sample Daily'}]},
- {t:'SLT',n:'Saltline Cruises',p:19.8,cap:24,de:4.8,pm:-3,cov:1.2,r5:-12.1,news:[{h:'Cruise operator delays debt payment talks',s:'Sample Wire'}]},
- {t:'KTR',n:'Kestrel Retail',p:132.4,cap:310,de:0.6,pm:3.2,cov:25,r5:1.3},
- {t:'PNT',n:'Pinetree Payments',p:298.1,cap:560,de:0.7,pm:52,cov:40,r5:-0.4},
- {t:'ASH',n:'Ashford Energy',p:109.6,cap:420,de:0.2,pm:11,cov:35,r5:0.6},
- {t:'GLM',n:'Glimmer Software',p:455.0,cap:3100,de:0.4,pm:36,cov:60,r5:0.9},
- {t:'TDL',n:'Tidal Airlines',p:52.6,cap:17,de:3.1,pm:4,cov:2.4,r5:-6.5},
- {t:'CRW',n:'Crown Household',p:161.9,cap:380,de:0.7,pm:18,cov:30,r5:-1.1},
- {t:'VYM',n:'Vymark Telecom',p:34.1,cap:44,de:2.9,pm:6,cov:2.8,r5:0.3},
- {t:'FRB',n:'Fernbank Financial',p:224.3,cap:650,de:1.3,pm:30,cov:null,r5:0.4},
- {t:'MRL',n:'Morrell Biotech',p:12.7,cap:6,de:0.5,pm:-40,cov:null,r5:-15.0},
- {t:'QSR',n:'Quickstop Restaurants',p:288.0,cap:205,de:1.9,pm:31,cov:9,r5:-1.6},
- {t:'ARC',n:'Arcway Industrial',p:371.5,cap:180,de:1.5,pm:15,cov:14,r5:2.1}
-];
+const DEF_RULES={minCap:10,maxDE:2,needProfit:true,minCov:3,dip:8,mkt:2,ind:5,buy:1000,start:10000};
+const DEF_TICKERS='NVDA AAPL MSFT GOOGL AMZN META AVGO TSM KO PEP PG WMT COST MCD JNJ LLY ABBV JPM V MA BRK.B XOM CVX CAT SNDK MU ORCL';
 
 let rules=Object.assign({},DEF_RULES,store.get('rules',{}));
-let set=Object.assign({mode:'demo',key:'',tickers:DEF_TICKERS},store.get('settings',{}));
+let set=Object.assign({key:'',tickers:DEF_TICKERS},store.get('settings',{}));
 let liveData=store.get('live',null);
-let demoRows=store.get('demoRows',null)||JSON.parse(JSON.stringify(DEMO));
-for(const x of demoRows){const d=DEMO.find(z=>z.t===x.t);x.news=d&&d.news?JSON.parse(JSON.stringify(d.news)):undefined}
+let profiles=store.get('profiles',{});
 let verdicts=store.get('verdicts',{});
 let ports=store.get('ports',{});
 let tab='dips',scanning=false;
 
-const rows=()=>set.mode==='live'?(liveData?liveData.rows:[]):demoRows;
-const port=()=>ports[set.mode]||(ports[set.mode]={cash:rules.start,pos:[],closed:[]});
-const save=()=>{store.set('rules',rules);store.set('settings',set);store.set('verdicts',verdicts);store.set('ports',ports);store.set('demoRows',demoRows);store.set('live',liveData)};
-const market=()=>{const r=rows().map(x=>x.r5).filter(v=>v!=null).sort((a,b)=>a-b);if(!r.length)return null;const m=Math.floor(r.length/2);return r.length%2?r[m]:(r[m-1]+r[m])/2};
+const rows=()=>liveData?liveData.rows:[];
+const port=()=>ports.live||(ports.live={cash:rules.start,pos:[],closed:[]});
+const save=()=>{store.set('rules',rules);store.set('settings',set);store.set('verdicts',verdicts);store.set('ports',ports);store.set('live',liveData);store.set('profiles',profiles)};
+const market=()=>liveData&&liveData.spy!=null?liveData.spy:median(rows().map(x=>x.r5));
+const marketName=()=>liveData&&liveData.spy!=null?'S&P 500 (SPY)':'typical scanned stock';
+const indMove=x=>{if(!x.ind)return null;const o=rows().filter(r=>r.ind===x.ind&&r.t!==x.t&&r.r5!=null);return o.length>=2?median(o.map(r=>r.r5)):null};
+const peers=x=>x.ind?rows().filter(r=>r.ind===x.ind&&r.t!==x.t&&r.r5!=null).length:0;
 
 function checks(x){
  return [
-  {k:'Size',v:x.cap==null?'?':'$'+Math.round(x.cap)+'B',ok:x.cap==null?null:x.cap>=rules.minCap,why:'Market value at least $'+rules.minCap+'B'},
-  {k:'Profit',v:pct(x.pm),ok:!rules.needProfit?true:x.pm==null?null:x.pm>0,why:'Made money over the last 12 months'},
-  {k:'Debt',v:x.de==null?'?':x.de.toFixed(1)+'x',ok:x.de==null?null:(x.de>=0&&x.de<=rules.maxDE),why:'Debt no more than '+rules.maxDE+'x what it owns'},
-  {k:'Interest',v:x.cov==null?'?':x.cov.toFixed(1)+'x',ok:x.cov==null?null:x.cov>=rules.minCov,why:'Earns at least '+rules.minCov+'x its interest bill'}
+  {k:'Size',v:x.cap==null?'?':'$'+Math.round(x.cap)+'B',ok:x.cap==null?null:x.cap>=rules.minCap},
+  {k:'Profit',v:pct(x.pm),ok:!rules.needProfit?true:x.pm==null?null:x.pm>0},
+  {k:'Debt',v:x.de==null?'?':x.de.toFixed(1)+'x',ok:x.de==null?null:(x.de>=0&&x.de<=rules.maxDE)},
+  {k:'Interest',v:x.cov==null?'?':x.cov.toFixed(1)+'x',ok:x.cov==null?null:x.cov>=rules.minCov}
  ];
 }
 function status(x){if(x.err)return 'unk';const c=checks(x);if(c.some(z=>z.ok===false))return 'out';if(c.some(z=>z.ok===null))return 'unk';return 'safe'}
-function dips(){const m=market();return rows().filter(x=>status(x)!=='out'&&!x.err&&x.r5!=null&&x.r5<=-rules.dip&&(m==null||m>-rules.mkt))}
-const vid=x=>set.mode+':'+x.t+':'+(set.mode==='live'&&liveData?liveData.at.slice(0,10):'demo');
+function drops(){const m=market();if(m!=null&&m<=-rules.mkt)return [];return rows().filter(x=>status(x)!=='out'&&!x.err&&x.r5!=null&&x.r5<=-rules.dip)}
+const isInd=x=>{const i=indMove(x);return i!=null&&i<=-rules.ind};
+const dips=()=>drops().filter(x=>!isInd(x));
+const indDips=()=>drops().filter(isInd);
+const vid=x=>'live:'+x.t+':'+(liveData?liveData.at.slice(0,10):'');
 const price=t=>{const r=rows().find(x=>x.t===t);return r&&r.p?r.p:null};
 function portValue(){const p=port();return p.cash+p.pos.reduce((s,q)=>s+q.sh*(price(q.t)||q.cost),0)}
 
@@ -164,48 +149,53 @@ function renderTop(){
  $('#dipCount').textContent=d.length;$('#dipCount').classList.toggle('zero',!d.length);
  $('#sSafe').textContent=rows().filter(x=>status(x)!=='out').length;
  $('#sOut').textContent=rows().filter(x=>status(x)==='out').length;
+ $('#sMktL').textContent=liveData&&liveData.spy==null?'Typical scanned stock, last 5 days':'S&P 500 (SPY), last 5 days';
  $('#sMkt').textContent=pct(market());
  $('#sPort').textContent=money(portValue());
- const mt=$('#modeTag');mt.textContent=set.mode==='live'?'Live data':'Sample data';mt.classList.toggle('live',set.mode==='live');
+ $('#modeTag').textContent=liveData?'Scanned '+new Date(liveData.at).toLocaleDateString():'Not scanned yet';
 }
 function newsList(x){
- if(!x.news)return '<p class="sub">No headlines loaded.</p>';
- if(!x.news.length)return '<p class="sub">No news found for these days, which can be a clue the drop is about the business itself or the whole industry.</p>';
- return '<ul class="news">'+x.news.map(n=>{const safe=/^https?:\/\//.test(n.u||'');return '<li>'+(safe?'<a href="'+esc(n.u)+'" target="_blank" rel="noopener">'+esc(n.h)+'</a>':esc(n.h))+'<small>'+esc(n.s||'')+(n.d?' · '+esc(n.d):'')+'</small></li>'}).join('')+'</ul>';
+ if(!x.news)return '<p class="sub">Headlines not loaded (still scanning, or Finnhub had none).</p>';
+ if(!x.news.length)return '<p class="sub">No news found for the last week, which can be a clue the drop is about the business itself or its industry.</p>';
+ return '<ul class="news">'+x.news.map(n=>{const ok=/^https?:\/\//.test(n.u||'');return '<li>'+(ok?'<a href="'+esc(n.u)+'" target="_blank" rel="noopener">'+esc(n.h)+'</a>':esc(n.h))+'<small>'+esc(n.s||'')+(n.d?' · '+esc(n.d):'')+'</small></li>'}).join('')+'</ul>';
 }
+function indLine(x){const i=indMove(x),n=peers(x);return x.ind?esc(x.ind)+' peers: '+(i==null?'not enough scanned to compare ('+n+')':pct(i)+' (median of '+n+')'):'industry unknown'}
+function card(x,ind){const v=verdicts[vid(x)],st=status(x),m=market();
+ return '<article class="card"><h3><span>'+esc(x.n)+' <small class="sub">'+esc(x.t)+'</small></span><span class="drop">'+pct(x.r5)+'</span></h3>'+
+ '<p class="sub">5 days · '+marketName()+' '+pct(m)+' · '+indLine(x)+' · price $'+(x.p?x.p.toFixed(2):'?')+(st==='unk'?' · <span class="tag t-unk">some safety data missing</span>':'')+'</p>'+newsList(x)+
+ (ind?'':v?'<p><span class="tag '+(v==='buy'?'t-safe':'t-out')+'">'+(v==='buy'?'You called it unrelated: bought':'You called it business-related: skipped')+'</span> <button data-undo="'+esc(x.t)+'">Undo</button></p>':
+ '<div class="acts"><button class="red" data-buy="'+esc(x.t)+'">Unrelated: paper buy $'+rules.buy.toLocaleString()+'</button><button data-skip="'+esc(x.t)+'">Business-related: skip</button></div>')+'</article>'}
 function renderDips(){
- const m=market(),list=dips();
- const head='<h2>Dips to review</h2><p class="lead">Companies that passed the safety filter and fell at least '+rules.dip+'% in 5 days while the typical stock moved '+pct(m)+'. Read the headlines, then decide: is the cause unrelated to how the business makes money?</p>';
- if(set.mode==='live'&&!liveData){$('#p-dips').innerHTML=head+'<div class="card empty">No live scan yet. Go to Settings, paste your key and press Scan.</div>';return}
+ const m=market(),list=dips(),il=indDips();
+ const head='<h2>Dips to review</h2><p class="lead">Companies that passed the safety filter and fell at least '+rules.dip+'% in 5 days, while the '+marketName()+' moved '+pct(m)+' and their own industry did not fall '+rules.ind+'% or more. Read the headlines, then decide: is the cause unrelated to how the business makes money?</p>';
+ if(!liveData){$('#p-dips').innerHTML=head+'<div class="card empty">No scan yet. Go to Settings, paste your Finnhub key and tap Scan now.</div>';return}
  if(m!=null&&m<=-rules.mkt){$('#p-dips').innerHTML=head+'<div class="card empty">The whole market is down more than '+rules.mkt+'%, so drops right now are probably not about one company. Nothing flagged.</div>';return}
- if(!list.length){$('#p-dips').innerHTML=head+'<div class="card empty">No dips right now. That is normal: good setups are rare.</div>';return}
- $('#p-dips').innerHTML=head+'<div class="grid">'+list.map(x=>{const v=verdicts[vid(x)],st=status(x);
-  return '<article class="card"><h3><span>'+esc(x.n)+' <small class="sub">'+esc(x.t)+'</small></span><span class="drop">'+pct(x.r5)+'</span></h3>'+
-  '<p class="sub">5-day drop vs market '+pct(m)+' · price $'+(x.p?x.p.toFixed(2):'?')+(st==='unk'?' · <span class="tag t-unk">some safety data missing</span>':'')+'</p>'+newsList(x)+
-  (v?'<p><span class="tag '+(v==='buy'?'t-safe':'t-out')+'">'+(v==='buy'?'You called it unrelated: bought':'You called it business-related: skipped')+'</span> <button data-undo="'+esc(x.t)+'">Undo</button></p>':
-  '<div class="acts"><button class="red" data-buy="'+esc(x.t)+'">Unrelated: paper buy $'+rules.buy.toLocaleString()+'</button><button data-skip="'+esc(x.t)+'">Business-related: skip</button></div>')+'</article>'}).join('')+'</div>'+
-  '<p class="note">'+(set.mode==='demo'?'Sample data: made-up companies to show how the app works.':'Live data from Finnhub, scanned '+esc(new Date(liveData.at).toLocaleString())+'.')+'</p>';
+ $('#p-dips').innerHTML=head+(list.length?'<div class="grid">'+list.map(x=>card(x,false)).join('')+'</div>':'<div class="card empty">No company-specific dips right now. That is normal: good setups are rare.</div>')+
+ (il.length?'<h3 style="margin:28px 0 6px;font-size:24px">Industry-wide drops (not flagged)</h3><p class="lead">These fell hard, but so did their industry, so the cause is probably not a company scandal.</p><div class="grid">'+il.map(x=>card(x,true)).join('')+'</div>':'')+
+ '<p class="note">Live data from Finnhub, scanned '+esc(new Date(liveData.at).toLocaleString())+'.</p>';
 }
 function renderCos(){
- const r=rows().slice().sort((a,b)=>({safe:0,unk:1,out:2}[status(a)]-{safe:0,unk:1,out:2}[status(b)])||((a.r5??0)-(b.r5??0)));
+ const o={safe:0,unk:1,out:2},r=rows().slice().sort((a,b)=>(o[status(a)]-o[status(b)])||((a.r5??0)-(b.r5??0)));
  if(!r.length){$('#p-cos').innerHTML='<h2>Companies</h2><div class="card empty">Nothing scanned yet.</div>';return}
- $('#p-cos').innerHTML='<h2>Companies</h2><p class="lead">Every company checked against your safety rules. Red values are the ones that failed. "?" means the data service had no number.</p><table class="stack"><thead><tr><th>Company</th><th>Status</th><th class="n">5 days</th><th class="n">Size</th><th class="n">Profit margin</th><th class="n">Debt</th><th class="n">Interest cover</th></tr></thead><tbody>'+
- r.map(x=>{const st=status(x),c=checks(x);return '<tr><td><b>'+esc(x.t)+'</b> '+esc(x.n)+'</td><td><span class="tag t-'+st+'">'+(x.err?'Error':{safe:'Safe',out:'Excluded',unk:'Unknown'}[st])+'</span></td><td class="n'+(x.r5!=null&&x.r5<=-rules.dip?' bad':'')+'">'+pct(x.r5)+'</td>'+c.map(z=>'<td class="n'+(z.ok===false?' bad':'')+'">'+esc(z.v)+'</td>').join('')+'</tr>'}).join('')+'</tbody></table>';
+ const miss=r.filter(x=>status(x)==='unk').length;
+ $('#p-cos').innerHTML='<h2>Companies</h2><p class="lead">Every company checked against your safety rules. Red values failed. "?" means Finnhub had no number'+(miss?' ('+miss+' companies have gaps)':'')+'.</p><table class="stack"><thead><tr><th>Company</th><th>Status</th><th class="n">5 days</th><th class="n">Size</th><th class="n">Profit margin</th><th class="n">Debt</th><th class="n">Interest cover</th></tr></thead><tbody>'+
+ r.map(x=>{const st=status(x),c=checks(x);return '<tr><td><b>'+esc(x.t)+'</b> '+esc(x.n)+(x.ind?'<br><small class="sub">'+esc(x.ind)+'</small>':'')+'</td><td><span class="tag t-'+st+'">'+(x.err?'Error':{safe:'Safe',out:'Excluded',unk:'Unknown'}[st])+'</span></td><td class="n'+(x.r5!=null&&x.r5<=-rules.dip?' bad':'')+'">'+pct(x.r5)+'</td>'+c.map(z=>'<td class="n'+(z.ok===false?' bad':'')+'">'+esc(z.v)+'</td>').join('')+'</tr>'}).join('')+'</tbody></table>';
 }
 function renderPort(){
  const p=port(),val=portValue(),gain=val-rules.start;
- $('#p-port').innerHTML='<h2>Paper portfolio</h2><p class="lead">Fake money only. This is how we find out whether your calls actually make money before any real money is involved.</p>'+
+ $('#p-port').innerHTML='<h2>Paper portfolio</h2><p class="lead">Fake money, real prices. Values update every time you scan, so this shows whether your calls would actually have made money.</p>'+
  '<div class="strips" style="margin-bottom:16px"><div class="strip"><span>Total value</span><b>'+money(val)+'</b></div><div class="strip"><span>Gain or loss since start</span><b class="'+(gain>=0?'good':'bad')+'">'+(gain>=0?'+':'')+money(gain)+'</b></div><div class="strip"><span>Cash left</span><b>'+money(p.cash)+'</b></div></div>'+
  (p.pos.length?'<table class="stack"><thead><tr><th>Stock</th><th>Bought</th><th class="n">Shares</th><th class="n">Paid</th><th class="n">Now</th><th class="n">Gain</th><th></th></tr></thead><tbody>'+p.pos.map((q,i)=>{const now=price(q.t)||q.cost,g=(now/q.cost-1)*100;return '<tr><td><b>'+esc(q.t)+'</b></td><td>'+esc(q.d)+'</td><td class="n">'+q.sh.toFixed(2)+'</td><td class="n">$'+q.cost.toFixed(2)+'</td><td class="n">$'+now.toFixed(2)+'</td><td class="n '+(g>=0?'good':'bad')+'">'+pct(g)+'</td><td><button data-sell="'+i+'">Sell</button></td></tr>'}).join('')+'</tbody></table>':'<div class="card empty">No positions yet. Paper-buy a dip from the Dips tab.</div>')+
  (p.closed.length?'<h3 style="margin:24px 0 8px">Closed trades</h3><table class="stack"><thead><tr><th>Stock</th><th>Sold</th><th class="n">Result</th></tr></thead><tbody>'+p.closed.map(c=>'<tr><td><b>'+esc(c.t)+'</b></td><td>'+esc(c.d)+'</td><td class="n '+(c.g>=0?'good':'bad')+'">'+pct(c.g)+'</td></tr>').join('')+'</tbody></table>':'')+
- '<div class="acts" style="margin-top:16px">'+(set.mode==='demo'?'<button id="simDay">Simulate a trading day</button>':'')+'<button id="resetPort">Reset portfolio</button></div><p class="msg" id="portMsg"></p>';
+ '<div class="acts" style="margin-top:16px"><button id="resetPort">Reset portfolio</button></div><p class="msg" id="portMsg"></p><p class="note">A stock you hold that is no longer in your scan list keeps the price you paid until you scan it again.</p>';
 }
 const RF=[
  ['minCap','Minimum company size ($ billions)','Bigger companies are harder to sink. 10 means $10 billion or more.'],
  ['maxDE','Maximum debt-to-equity','Debt compared with what the company owns. Above 2 means it owes more than twice its net worth, which is the usual road to bankruptcy.'],
  ['minCov','Minimum interest cover','How many times its profit covers its interest payments. Below 3 gets tight in a bad year.'],
  ['dip','Dip size to flag (%)','How far a stock must fall over 5 trading days to get flagged.'],
- ['mkt','Ignore if the market falls more than (%)','If the typical stock is also down this much, the drop is about the economy, not a scandal.'],
+ ['mkt','Ignore all dips if the S&P 500 falls more than (%)','If the whole market is down this much, drops are about the economy, not a scandal.'],
+ ['ind','Industry-wide if peers fell at least (%)','If other scanned companies in the same industry fell this much too, the drop is treated as an industry problem, not a scandal. Needs at least 2 peers in your scan list.'],
  ['buy','Paper buy amount ($)','Fake dollars spent on each dip you buy.'],
  ['start','Starting fake money ($)','Used the next time you reset the portfolio.']
 ];
@@ -216,23 +206,27 @@ function renderRules(){
  '<button id="resetRules">Restore default rules</button></div>';
 }
 function renderSet(){
- $('#p-set').innerHTML='<h2>Settings</h2><p class="lead">Sample mode works anywhere. Live mode needs your free Finnhub key and must be opened from your GitHub Pages site, because pages inside Claude are not allowed to reach outside services.</p><div class="form">'+
- '<div class="acts"><button data-mode="demo" class="'+(set.mode==='demo'?'on':'')+'">Sample data</button><button data-mode="live" class="'+(set.mode==='live'?'on':'')+'">Live data</button></div>'+
+ const n=[...new Set(set.tickers.toUpperCase().split(/[\s,]+/).filter(Boolean))].length,mins=Math.ceil(n*2.4/60);
+ $('#p-set').innerHTML='<h2>Settings</h2><p class="lead">Live data comes from Finnhub using your free key. This page must be opened from your GitHub Pages site, because pages inside Claude are not allowed to reach outside services.</p><div class="form">'+
  '<div class="card"><label for="key"><b>Finnhub API key</b></label><p class="sub">Saved only in this browser on this device. Never put it in the code or share it.</p><div class="acts"><input id="key" type="password" autocomplete="off" value="'+esc(set.key)+'" style="flex:1 1 200px"><button id="showKey">Show</button></div></div>'+
- '<div class="card"><label for="tick"><b>Stocks to scan</b></label><p class="sub">Tickers separated by spaces. Paste the full S&P 500 list here when you have it. Each stock takes about 2.5 seconds on the free plan.</p><textarea id="tick">'+esc(set.tickers)+'</textarea></div>'+
+ '<div class="card"><label for="tick"><b>Stocks to scan</b> ('+n+')</label><p class="sub">Tickers separated by spaces. The industry check works best with more companies, since each one is compared with others in its industry. A first scan takes about '+mins+' min; later scans are faster because company details are remembered.</p><textarea id="tick">'+esc(set.tickers)+'</textarea><div class="acts" style="margin-top:10px"><button id="loadSP">Load full S&P 500 list</button><button id="defTick">Restore starter list</button></div><p class="msg" id="tickMsg"></p></div>'+
  '<div class="card"><button class="red" id="scan"'+(scanning?' disabled':'')+'>'+(scanning?'Scanning…':'Scan now')+'</button><div class="bar"><i id="bar"></i></div><p class="msg" id="scanMsg">'+(liveData?'Last scan: '+esc(new Date(liveData.at).toLocaleString())+', '+liveData.rows.length+' stocks.':'')+'</p></div></div>';
 }
 function render(){renderTop();({dips:renderDips,cos:renderCos,port:renderPort,rules:renderRules,set:renderSet})[tab]()}
 function show(t){tab=t;for(const b of document.querySelectorAll('#tabs button'))b.classList.toggle('on',b.dataset.t===t);for(const s of document.querySelectorAll('main section'))s.classList.toggle('hide',s.id!=='p-'+t);render()}
 
 function buy(t){const x=rows().find(r=>r.t===t),p=port();if(!x||!x.p)return;
- if(p.cash<rules.buy){alertMsg('Not enough fake cash left. Sell something or reset the portfolio.');show('port');return}
+ if(p.cash<rules.buy){show('port');setTimeout(()=>{const e=$('#portMsg');if(e)e.textContent='Not enough fake cash left. Sell something or reset the portfolio.'},0);return}
  p.cash-=rules.buy;p.pos.push({t,sh:rules.buy/x.p,cost:x.p,d:today()});verdicts[vid(x)]='buy';save();render()}
-function alertMsg(m){setTimeout(()=>{const e=$('#portMsg');if(e)e.textContent=m},0)}
-function simDay(){for(const x of demoRows){const n=(Math.random()+Math.random()+Math.random()-1.5)*2.4;x.p=+(x.p*(1+n/100)).toFixed(2)}save();render();alertMsg('Prices moved randomly for one day. Sample data only.')}
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function api(path){const r=await fetch('https://finnhub.io/api/v1/'+path+'&token='+encodeURIComponent(set.key));if(r.status===429)throw new Error('limit');if(r.status===401||r.status===403)throw new Error('key');if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
+async function call(path,msg){for(let k=0;k<3;k++){try{const j=await api(path);await wait(1100);return j}catch(e){if(e.message!=='limit')throw e;msg('Hit the free limit, waiting 30 seconds…');await wait(30000)}}throw new Error('limit')}
+async function loadSP(){const m=t=>{const e=$('#tickMsg');if(e)e.textContent=t};
+ if(!set.key){m('Paste your Finnhub key first.');return}
+ m('Loading…');
+ try{const j=await api('index/constituents?symbol=%5EGSPC');const c=Array.isArray(j.constituents)?j.constituents:[];if(!c.length)throw new Error('empty');set.tickers=c.join(' ');save();renderSet();$('#tickMsg').textContent='Loaded '+c.length+' S&P 500 companies.'}
+ catch(e){m(e instanceof TypeError?'Could not reach Finnhub from here. Open the GitHub Pages copy.':e.message==='key'?'Your Finnhub plan does not include the S&P 500 list. You can paste the tickers in yourself instead.':'Could not load the list ('+e.message+').')}}
 async function scan(){
  const msg=t=>{const e=$('#scanMsg');if(e)e.textContent=t},bar=f=>{const e=$('#bar');if(e)e.style.width=(f*100)+'%'};
  if(!set.key){msg('Paste your Finnhub key first.');return}
@@ -240,24 +234,21 @@ async function scan(){
  if(!list.length){msg('Add at least one ticker.');return}
  scanning=true;renderSet();const out=[];
  try{
+  msg('Checking the S&P 500 (SPY)…');
+  let spy=null;try{spy=num(((await call('stock/metric?symbol=SPY&metric=all',msg)).metric||{})['5DayPriceReturnDaily'])}catch(e){if(e instanceof TypeError)throw new Error('blocked');if(e.message==='key')throw e}
   for(let i=0;i<list.length;i++){const t=list[i];msg('Checking '+t+' ('+(i+1)+' of '+list.length+')…');bar(i/list.length);
-   try{const m=(await api('stock/metric?symbol='+encodeURIComponent(t)+'&metric=all')).metric||{};await wait(1100);
-    const q=await api('quote?symbol='+encodeURIComponent(t));await wait(1100);
-    out.push({t,n:NAMES[t]||t,p:num(q.c),cap:num(m.marketCapitalization)==null?null:m.marketCapitalization/1000,de:num(m['totalDebt/totalEquityAnnual']),pm:num(m.netProfitMarginTTM),cov:num(m.netInterestCoverageAnnual),r5:num(m['5DayPriceReturnDaily']),news:null});
-   }catch(e){
-    if(e instanceof TypeError)throw new Error('blocked');
-    if(e.message==='key')throw e;
-    if(e.message==='limit'){msg('Hit the free limit, waiting 30 seconds…');await wait(30000);i--;continue}
-    out.push({t,n:NAMES[t]||t,err:e.message});
-   }
+   try{
+    if(!profiles[t]){const pr=await call('stock/profile2?symbol='+encodeURIComponent(t),msg);profiles[t]={n:String(pr.name||t),ind:String(pr.finnhubIndustry||'')};}
+    const m=(await call('stock/metric?symbol='+encodeURIComponent(t)+'&metric=all',msg)).metric||{};
+    const q=await call('quote?symbol='+encodeURIComponent(t),msg);
+    out.push({t,n:profiles[t].n,ind:profiles[t].ind,p:num(q.c),cap:num(m.marketCapitalization)==null?null:m.marketCapitalization/1000,de:num(m['totalDebt/totalEquityAnnual']),pm:num(m.netProfitMarginTTM),cov:num(m.netInterestCoverageAnnual),r5:num(m['5DayPriceReturnDaily']),news:null});
+   }catch(e){if(e instanceof TypeError)throw new Error('blocked');if(e.message==='key')throw e;out.push({t,n:(profiles[t]&&profiles[t].n)||t,err:e.message})}
   }
-  liveData={at:new Date().toISOString(),rows:out};set.mode='live';
-  const to=today(),from=new Date(Date.now()-7*864e5).toISOString().slice(0,10);
-  const d=dips();
+  liveData={at:new Date().toISOString(),spy,rows:out};
+  const to=today(),from=new Date(Date.now()-7*864e5).toLocaleDateString('en-CA'),d=drops();
   for(let i=0;i<d.length;i++){msg('Loading headlines for '+d[i].t+'…');
-   try{const n=await api('company-news?symbol='+encodeURIComponent(d[i].t)+'&from='+from+'&to='+to);d[i].news=(Array.isArray(n)?n:[]).slice(0,6).map(a=>({h:String(a.headline||''),u:String(a.url||''),s:String(a.source||''),d:a.datetime?new Date(a.datetime*1000).toLocaleDateString():''}))}catch(e){d[i].news=null}
-   await wait(1100)}
-  bar(1);save();scanning=false;render();msg('Done: '+out.length+' stocks checked, '+d.length+' dips found.');
+   try{const n=await call('company-news?symbol='+encodeURIComponent(d[i].t)+'&from='+from+'&to='+to,msg);d[i].news=(Array.isArray(n)?n:[]).slice(0,6).map(a=>({h:String(a.headline||''),u:String(a.url||''),s:String(a.source||''),d:a.datetime?new Date(a.datetime*1000).toLocaleDateString():''}))}catch(e){d[i].news=null}}
+  bar(1);save();scanning=false;render();msg('Done: '+out.length+' stocks checked. '+dips().length+' company-specific dips, '+indDips().length+' industry-wide drops.'+(spy==null?' (SPY data unavailable, compared with the typical scanned stock instead.)':''));
  }catch(e){scanning=false;renderSet();
   $('#scanMsg').textContent=e.message==='blocked'?'Could not reach Finnhub. If you are viewing this inside Claude, that is expected: open the copy on your GitHub Pages site instead.':e.message==='key'?'Finnhub rejected the key. Check it was pasted correctly.':'Scan stopped: '+e.message}
 }
@@ -268,11 +259,11 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  if(b.dataset.skip){const x=rows().find(r=>r.t===b.dataset.skip);verdicts[vid(x)]='skip';save();return render()}
  if(b.dataset.undo){const x=rows().find(r=>r.t===b.dataset.undo),p=port();if(verdicts[vid(x)]==='buy'){const i=p.pos.map(q=>q.t).lastIndexOf(x.t);if(i>-1){p.cash+=p.pos[i].sh*p.pos[i].cost;p.pos.splice(i,1)}}delete verdicts[vid(x)];save();return render()}
  if(b.dataset.sell){const p=port(),q=p.pos[+b.dataset.sell],now=price(q.t)||q.cost;p.cash+=q.sh*now;p.closed.unshift({t:q.t,d:today(),g:(now/q.cost-1)*100});p.pos.splice(+b.dataset.sell,1);save();return render()}
- if(b.dataset.mode){set.mode=b.dataset.mode;save();return render()}
- if(b.id==='simDay')return simDay();
- if(b.id==='resetPort'){ports[set.mode]={cash:rules.start,pos:[],closed:[]};for(const k in verdicts)if(k.startsWith(set.mode+':'))delete verdicts[k];if(set.mode==='demo')demoRows=JSON.parse(JSON.stringify(DEMO));save();return render()}
+ if(b.id==='resetPort'){ports.live={cash:rules.start,pos:[],closed:[]};for(const k in verdicts)delete verdicts[k];save();return render()}
  if(b.id==='resetRules'){rules=Object.assign({},DEF_RULES);save();return render()}
  if(b.id==='showKey'){const k=$('#key');k.type=k.type==='password'?'text':'password';b.textContent=k.type==='password'?'Show':'Hide';return}
+ if(b.id==='loadSP')return loadSP();
+ if(b.id==='defTick'){set.tickers=DEF_TICKERS;save();return renderSet()}
  if(b.id==='scan')return scan();
 });
 document.addEventListener('input',e=>{const el=e.target;
