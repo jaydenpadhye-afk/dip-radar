@@ -1,0 +1,39 @@
+name: Daily dip scan
+
+on:
+  schedule:
+    # 21:30 UTC, Monday to Friday: after the US stock market closes (4pm New York time).
+    - cron: "30 21 * * 1-5"
+  workflow_dispatch: {}   # adds a "Run workflow" button for running it by hand
+
+permissions:
+  contents: write   # save the new price data
+  issues: write     # open an alert issue for Generational dips
+
+concurrency:
+  group: data-updates
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Scan the S&P 500
+        env:
+          FINNHUB_KEY: ${{ secrets.FINNHUB_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/daily.js
+      - name: Save the data
+        run: |
+          git config user.name "dip-radar-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data config.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Daily scan $(date -u +%F)"
+          git pull --rebase
+          git push

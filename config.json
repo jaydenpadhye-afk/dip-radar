@@ -1,0 +1,21 @@
+{
+  "startDate": null,
+  "credit": 10,
+  "startCash": { "mega": 10000, "gen": 10000 },
+  "window": 7,
+  "entryDrop": 10,
+  "entryCredits": 5,
+  "step": 5,
+  "stepCredits": 8,
+  "reCredits": 10,
+  "reStepCredits": 15,
+  "maxSteps": 4,
+  "recover": 10,
+  "mktMax": 2,
+  "indMax": 5,
+  "smallPct": 20,
+  "needProfit": true,
+  "maxDE": 2,
+  "minCov": 3,
+  "genCredits": 20
+}

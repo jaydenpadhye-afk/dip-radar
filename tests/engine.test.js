@@ -1,0 +1,35 @@
+const E=require('../engine.js');
+const cfg={startDate:'d00',credit:10,startCash:{mega:10000,gen:10000},entryDrop:10,window:7,step:5,entryCredits:5,stepCredits:8,reCredits:10,reStepCredits:15,maxSteps:4,recover:10,mktMax:2,indMax:5,smallPct:0,maxDE:2,minCov:3,needProfit:true};
+const info={s:{A:{n:'A',ind:'X',cap:100,de:1,pm:10,cov:10},B:{n:'B',ind:'Y',cap:100,de:5,pm:10,cov:10}}};
+function mk(a){const d=a.map((_,i)=>'d'+String(i).padStart(2,'0'));return {dates:d,c:{SPY:a.map(()=>100),A:a,B:a}}}
+let ok=true;const eq=(n,a,b)=>{const p=JSON.stringify(a)===JSON.stringify(b);if(!p)ok=false;console.log((p?'PASS ':'FAIL ')+n,p?'':JSON.stringify(a)+' vs '+JSON.stringify(b))};
+// 1: drop 10 then 5% steps from each buy price -> entry + 4 add-ons -> generational
+let pr=[100,100,90,85.5,81.2,77.1,73.2,70];
+let r=E.run(mk(pr),info,cfg,[]);
+eq('ladder credits',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.credits),[5,8,8,8,8]);
+eq('generational alert',r.alerts.map(a=>a.t),['A']);
+eq('risky B never bought',r.P.mega.log.filter(l=>l.t==='B').length,0);
+// 2: user example: threshold at lowest buy, rise far, fall to 90% of high -> nothing
+pr=[100,100,90,95,110,120,200,180];
+r=E.run(mk(pr),info,cfg,[]);
+eq('no buy above threshold',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.credits),[5]);
+// 3: down 10, 5, 5, recover 10%+, back to threshold -> 10 credits, then 15 per 5%
+pr=[100,100,90,85.5,81.2,90,95,81,76.9,73];
+r=E.run(mk(pr),info,cfg,[]);
+eq('re-entry ladder',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.credits),[5,8,8,10,15,15]);
+eq('gen after 4 shared add-ons',r.alerts.map(a=>a.t),['A']);
+// 4: wobble without 10% recovery -> no re-entry buy
+pr=[100,100,90,85.5,81.2,83,81.1,84,81];
+r=E.run(mk(pr),info,cfg,[]);
+eq('no re-entry on wobble',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.credits),[5,8,8]);
+// 5: market crash blocks entry
+let m=mk([100,100,90,90]);m.c.SPY=[100,100,96,96];r=E.run(m,info,cfg,[]);
+eq('market crash blocks',r.P.mega.log.length,0);
+// 6: cash runs out -> skip
+r=E.run(mk([100,100,90,85.5]),info,Object.assign({},cfg,{startCash:{mega:60,gen:0}}),[]);
+eq('skip when out of cash',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.type),['buy','skip']);
+// 7: human sell resets ladder, gen buy works
+r=E.run(mk([100,100,90,95,99,99,99,99,99,99,88]),info,cfg,[{type:'sell',p:'mega',t:'A',day:'d04',n:1},{type:'buy',p:'gen',t:'A',credits:20,day:'d05',n:2}]);
+eq('sell then fresh entry',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.type),['buy','sell','buy']);
+eq('gen buy',r.P.gen.log.map(l=>l.credits),[20]);
+process.exit(ok?0:1);
