@@ -2,9 +2,11 @@ name: Update S&P 500 list
 
 on:
   schedule:
-    # 12:00 UTC on the 25th of March, June, September and December,
-    # a few days after S&P's quarterly rebalancing (third Friday of those months).
-    - cron: "0 12 25 3,6,9,12 *"
+    # 12:00 UTC on the 25th of every month. S&P rebalances every 3 months
+    # (third Friday of Mar/Jun/Sep/Dec) but also swaps companies in between.
+    # Running monthly, and always saving a "checked" date, also keeps the repo
+    # active: GitHub pauses scheduled jobs in repos with no activity for 60 days.
+    - cron: "0 12 25 * *"
   workflow_dispatch: {}   # adds a "Run workflow" button for running it by hand
 
 permissions:
@@ -25,5 +27,5 @@ jobs:
           git config user.name "sp500-updater"
           git config user.email "actions@users.noreply.github.com"
           git add sp500.txt
-          git diff --cached --quiet || git commit -m "Update S&P 500 list"
+          git diff --cached --quiet || git commit -m "Monthly S&P 500 list check"
           git push

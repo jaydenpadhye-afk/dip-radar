@@ -1,5 +1,5 @@
 """Downloads the current S&P 500 member list from Wikipedia and saves it to sp500.txt.
-Run automatically by .github/workflows/update-sp500.yml every 3 months."""
+Run automatically by .github/workflows/update-sp500.yml every month."""
 import io, sys, datetime
 import requests, pandas as pd
 
