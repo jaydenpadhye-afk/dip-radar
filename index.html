@@ -82,6 +82,7 @@ pre,.scroll{overflow-x:auto}
     <div class="strips">
       <div class="strip"><span>Passed the safety filter</span><b id="sSafe">0</b></div>
       <div class="strip"><span>Excluded as risky</span><b id="sOut">0</b></div>
+      <div class="strip"><span>Missing data (not checked)</span><b id="sUnk">0</b></div>
       <div class="strip"><span id="sMktL">S&amp;P 500 (SPY), last 5 days</span><b id="sMkt">0%</b></div>
       <div class="strip"><span>Paper portfolio (fake money)</span><b id="sPort">$0</b></div>
     </div>
@@ -150,7 +151,7 @@ function portValue(){const p=port();return p.cash+p.pos.reduce((s,q)=>s+q.sh*(pr
 function renderTop(){
  const d=dips().filter(x=>!verdicts[vid(x)]);
  $('#dipCount').textContent=d.length;$('#dipCount').classList.toggle('zero',!d.length);
- $('#sSafe').textContent=rows().filter(x=>status(x)!=='out').length;
+ $('#sSafe').textContent=rows().filter(x=>status(x)==='safe').length;$('#sUnk').textContent=rows().filter(x=>status(x)==='unk').length;
  $('#sOut').textContent=rows().filter(x=>status(x)==='out').length;
  $('#sMktL').textContent=liveData&&liveData.spy==null?'Typical scanned stock, last 5 days':'S&P 500 (SPY), last 5 days';
  $('#sMkt').textContent=pct(market());
