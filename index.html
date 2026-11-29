@@ -135,6 +135,7 @@ let rules=Object.assign({},DEF_RULES,store.get('rules',{}));
 let set=Object.assign({mode:'demo',key:'',tickers:DEF_TICKERS},store.get('settings',{}));
 let liveData=store.get('live',null);
 let demoRows=store.get('demoRows',null)||JSON.parse(JSON.stringify(DEMO));
+for(const x of demoRows){const d=DEMO.find(z=>z.t===x.t);x.news=d&&d.news?JSON.parse(JSON.stringify(d.news)):undefined}
 let verdicts=store.get('verdicts',{});
 let ports=store.get('ports',{});
 let tab='dips',scanning=false;
@@ -250,7 +251,7 @@ async function scan(){
     out.push({t,n:NAMES[t]||t,err:e.message});
    }
   }
-  liveData={at:new Date().toISOString(),rows:out};
+  liveData={at:new Date().toISOString(),rows:out};set.mode='live';
   const to=today(),from=new Date(Date.now()-7*864e5).toISOString().slice(0,10);
   const d=dips();
   for(let i=0;i<d.length;i++){msg('Loading headlines for '+d[i].t+'…');
