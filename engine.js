@@ -42,7 +42,16 @@
     return h == null ? null : (p / h - 1) * 100;
   }
 
-  function run(prices, info, cfg, events, intraday) {
+  // A stock is paused if danger words were found in its news: from that check, for cfg.flagDays calendar days.
+  function flagged(flags, t, day, tm) {
+    const f = flags && flags[t];
+    if (!f || !f.day) return null;
+    if (day < f.day || (day === f.day && String(tm) < String(f.tm || ''))) return null;
+    if (f.until && day > f.until) return null;
+    return f;
+  }
+
+  function run(prices, info, cfg, events, intraday, flags) {
     const D = (prices && prices.dates) || [], C = (prices && prices.c) || {}, ID = intraday || {};
     const saf = safety(info, cfg), s = (info && info.s) || {};
     const P = { mega: { cash: cfg.startCash.mega, pos: {}, log: [] }, gen: { cash: cfg.startCash.gen, pos: {}, log: [] } };
@@ -102,6 +111,12 @@
           const price = pt.get(t);
           if (price == null) continue;
           const x = st[t] || (st[t] = { ph: 'idle' });
+          const fl = x.ph !== 'gen' && flagged(flags, t, day, tm);
+          if (fl) {
+            const d = dropAt(t, i, price);
+            if (final && (x.ph === 'active' || (d != null && d <= -cfg.entryDrop + 1e-6))) blocked.push({ t, d, why: 'danger words in its news ("' + fl.word + '"), automatic buys paused until ' + fl.until });
+            continue;
+          }
           if (x.ph === 'idle') {
             if (!saf[t] || saf[t].status !== 'safe') continue;
             const d = dropAt(t, i, price);
@@ -141,6 +156,6 @@
     return { P, st, alerts, blocked, saf, last: days[lastI] || null, lastTm: lastPts.length ? lastPts[lastPts.length - 1].tm : null, started: start < days.length, value, priceOn: now, dropFromHigh: t => lastI < 0 ? null : dropAt(t, lastI, now(t)) };
   }
 
-  const api = { run, safety, dropFromHigh, highBefore, median };
+  const api = { run, safety, dropFromHigh, highBefore, median, flagged };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DipEngine = api;
 })(this);

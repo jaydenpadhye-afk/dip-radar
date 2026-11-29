@@ -15,6 +15,8 @@ Paper-trading tracker for S&P 500 dips. Site: https://jaydenpadhye-afk.github.io
 2. Run **Actions → Daily dip scan → Run workflow** once.
 3. Watch the repo (Custom → Issues) to get Generational alerts.
 
+Before any automatic buy, the scan reads the last week of headlines; danger words (bankruptcy, Chapter 11, fraud, going concern, delisted…) pause buys for that stock for `flagDays` days and warn you by issue if you hold it.
+
 Scans pace themselves at about 46 Finnhub calls a minute (the free limit is 60), and only one scan runs at a time.
 
 Tests: `node tests/engine.test.js && node tests/sync.test.js`

@@ -20,5 +20,6 @@
   "needProfit": true,
   "maxDE": 2,
   "minCov": 3,
-  "genCredits": 20
+  "genCredits": 20,
+  "flagDays": 30
 }

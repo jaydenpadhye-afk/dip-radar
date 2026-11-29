@@ -49,4 +49,13 @@ eq('time order then close',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.tm),['10:0
 // 11: market sell-off during the day blocks entry
 r=E.run(mk([100,100,100]),info,cfg,[],{d02:[{tm:'10:00',p:{SPY:97,A:89}}]});
 eq('intraday market drop blocks',r.P.mega.log.length,0);
+// 12: danger words in the news pause automatic buys from that check on
+r=E.run(mk([100,100]),info,cfg,[],{d02:[{tm:'10:00',p:{SPY:100,A:89}}]},{A:{day:'d02',tm:'09:45',until:'d40',word:'bankruptcy'}});
+eq('flag blocks entry',[r.P.mega.log.length,r.blocked.map(b=>b.t)],[0,['A']]);
+r=E.run(mk([100,100,100]),info,cfg,[],{d02:[{tm:'10:00',p:{SPY:100,A:89}}]},{A:{day:'d02',tm:'11:00',until:'d40',word:'fraud'}});
+eq('flag found later keeps earlier buy',r.P.mega.log.map(l=>l.tm),['10:00']);
+r=E.run(mk([100,100,90,85.5]),info,cfg,[],{},{A:{day:'d03',tm:'close',until:'d40',word:'fraud'}});
+eq('flag stops add-ons',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.credits),[5]);
+r=E.run(mk([100,100,90]),info,cfg,[],{},{A:{day:'d00',tm:'close',until:'d01',word:'fraud'}});
+eq('flag expires',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.credits),[5]);
 process.exit(ok?0:1);

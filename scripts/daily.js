@@ -24,6 +24,9 @@ const nyDate = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Ameri
 const nyTime = ms => new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'America/New_York', hour12: false }).slice(0, 5);
 const num = v => typeof v === 'number' && isFinite(v) ? v : null;
 const r2 = v => v == null ? null : Math.round(v * 100) / 100;
+// Headline words that suggest a company may be in real trouble. A match pauses automatic buys.
+const DANGER = /\b(bankrupt\w*|chapter (?:7|11)|insolven\w*|going concern|delist\w*|fraud\w*|accounting irregularit\w*|restatement|sec charges|defaults? on|defaulted on|liquidat\w*|ponzi|indicted|receivership)\b/i;
+const addDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 
 async function api(p) {
   for (let k = 0; k < 4; k++) {
@@ -52,6 +55,7 @@ async function main() {
   const news = read('data/news.json', {});
   const decided = read('data/events.json', { events: [], passed: {} });
   const alerted = read('data/alerted.json', {});
+  const flags = read('data/flags.json', {});
   const sp = fs.readFileSync(path.join(ROOT, 'sp500.txt'), 'utf8').split('\n').filter(l => l && !l.startsWith('#')).join(' ').trim().split(/\s+/);
   const evs = decided.events || [];
 
@@ -122,18 +126,37 @@ async function main() {
     for (const t in info.s) if (!sp.includes(t)) info.s[t].gone = true; else delete info.s[t].gone;
   }
 
-  // Run the rules and act on anything new from this check.
-  const res = E.run(prices, info, cfg, evs, intraday);
-  const newBuys = res.P.mega.log.filter(l => l.day === day && l.tm === tm && l.type === 'buy').map(l => l.t);
-  const newGen = res.alerts.filter(a => a.day === day && !alerted[a.t + ':' + a.day]);
+  // Check the news before buying: every stock the rules would buy now, plus open ladders and
+  // holdings (once a day each). Danger words pause automatic buys for that stock.
   const from = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), to = new Date().toISOString().slice(0, 10);
-  for (const t of [...new Set([...newBuys, ...newGen.map(a => a.t)])]) {
-    if (news[t] && news[t].day === day && !newGen.some(a => a.t === t)) continue; // already have today's headlines
+  const getNews = async t => {
+    if (news[t] && news[t].day === day) return;
     try {
       const n = await api('company-news?symbol=' + encodeURIComponent(t) + '&from=' + from + '&to=' + to);
-      news[t] = { day, items: (Array.isArray(n) ? n : []).slice(0, 6).map(a => ({ h: String(a.headline || ''), u: String(a.url || ''), s: String(a.source || ''), d: a.datetime ? nyDate(a.datetime * 1000) : '' })) };
+      const all = Array.isArray(n) ? n : [];
+      const bad = all.find(a => DANGER.test(String(a.headline || '') + ' ' + String(a.summary || '')));
+      news[t] = { day, items: all.slice(0, 6).map(a => ({ h: String(a.headline || ''), u: String(a.url || ''), s: String(a.source || ''), d: a.datetime ? nyDate(a.datetime * 1000) : '' })) };
+      if (bad && !E.flagged(flags, t, day, tm)) {
+        const word = (String(bad.headline || '') + ' ' + String(bad.summary || '')).match(DANGER)[0].toLowerCase();
+        flags[t] = { day, tm, until: addDays(day, cfg.flagDays || 30), word, h: String(bad.headline || ''), u: String(bad.url || ''), isNew: true };
+      }
     } catch (e) { console.log(t + ' news: ' + e.message); }
-  }
+  };
+  const pre = E.run(prices, info, cfg, evs, intraday, flags);
+  const held = t => pre.P.mega.pos[t] || pre.P.gen.pos[t];
+  const watch = new Set(pre.P.mega.log.filter(l => l.day === day && l.tm === tm && l.type === 'buy').map(l => l.t));
+  for (const t in pre.st) if (pre.st[t].ph === 'active') watch.add(t);
+  for (const p of ['mega', 'gen']) for (const t in pre.P[p].pos) watch.add(t);
+  for (const t of watch) await getNews(t);
+
+  // Run the rules and act on anything new from this check.
+  const res = E.run(prices, info, cfg, evs, intraday, flags);
+  const newBuys = res.P.mega.log.filter(l => l.day === day && l.tm === tm && l.type === 'buy').map(l => l.t);
+  const newGen = res.alerts.filter(a => a.day === day && !alerted[a.t + ':' + a.day]);
+  for (const a of newGen) await getNews(a.t);
+  const newFlags = Object.keys(flags).filter(t => flags[t].isNew);
+  for (const t of newFlags) delete flags[t].isNew;
+  if (newFlags.length) console.log('Paused by news: ' + newFlags.map(t => t + ' (' + flags[t].word + ')').join(', '));
   console.log('Mega Dip buys: ' + (newBuys.join(', ') || 'none') + '. Generational alerts: ' + (newGen.map(a => a.t).join(', ') || 'none'));
 
   if (newGen.length && process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY) {
@@ -152,6 +175,22 @@ async function main() {
       if (r.ok) alerted[a.t + ':' + a.day] = true;
     }
   }
+  // Tell the owner if a stock they hold has danger words in its news.
+  const heldFlags = newFlags.filter(held);
+  if (heldFlags.length && process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY) {
+    const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
+    for (const t of heldFlags) {
+      const f = flags[t], name = (info.s[t] && info.s[t].n) || t;
+      const where = ['mega', 'gen'].filter(p => pre.P[p].pos[t]).map(p => p === 'mega' ? 'Mega Dip' : 'Generational').join(' and ');
+      const body = '@' + owner + ' A headline about **' + name + ' (' + t + ')** mentions **"' + f.word + '"**:\n\n> ' + f.h + (f.u ? '\n> ' + f.u : '') + '\n\nYou hold it in your ' + where + ' portfolio. Automatic buys for it are paused until ' + f.until + '. This is a keyword match, so read the story before deciding whether to sell: https://' + owner + '.github.io/' + repo + '/';
+      const r = await fetch('https://api.github.com/repos/' + owner + '/' + repo + '/issues', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + process.env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'News warning: ' + name + ' (' + t + ') mentions "' + f.word + '"', body })
+      });
+      console.log('News warning issue for ' + t + ': HTTP ' + r.status);
+    }
+  }
+  write('data/flags.json', flags);
   if (MODE === 'close') { write('data/prices.json', prices); write('data/info.json', info); }
   write('data/intraday.json', intraday); write('data/news.json', news); write('data/alerted.json', alerted);
   write('data/status.json', { checked: new Date().toISOString(), mode: MODE, day, tm });
