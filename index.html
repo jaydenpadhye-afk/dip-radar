@@ -109,7 +109,7 @@ const store={get(k,d){try{const v=localStorage.getItem('dipradar_'+k);return v?J
 const money=v=>(v<0?'-':'')+'$'+Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const pct=v=>{if(v==null)return '?';const r=Math.round(v*10)/10;return (r>0?'+':'')+(r===0?0:r).toFixed(1)+'%'};
 const usd=v=>v==null?'?':'$'+v.toFixed(2);
-let cfg=null,prices=null,info=null,news={},res=null,tab='alerts',err='';
+let cfg=null,prices=null,info=null,news={},intraday={},status=null,res=null,tab='alerts',err='';
 try{for(const k of ['settings','live','ports','verdicts','partial','profiles','rules','demoRows'])localStorage.removeItem('dipradar_'+k)}catch(e){}
 let events=store.get('events',[]),passed=store.get('passed',{}),saved={events:[],passed:{}};
 const evKey=e=>e.n+'|'+e.t+'|'+e.type+'|'+e.p;
@@ -129,12 +129,16 @@ async function load(){
   const g=f=>fetch(f,{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error(f);return r.json()});
   [cfg,prices,info]=await Promise.all([g('config.json'),g('data/prices.json'),g('data/info.json')]);
   try{news=await g('data/news.json')}catch(e){news={}}
+  try{intraday=await g('data/intraday.json')}catch(e){intraday={}}
+  try{status=await g('data/status.json')}catch(e){status=null}
   try{const v=await g('data/events.json');saved={events:Array.isArray(v.events)?v.events:[],passed:v.passed||{}}}catch(e){}
   compute();
  }catch(e){err='Could not load the data files. Open this page from your GitHub Pages site.';}
  render();
 }
-function compute(){res=DipEngine.run(prices,info,cfg,allEvents())}
+function compute(){res=DipEngine.run(prices,info,cfg,allEvents(),intraday)}
+const when=l=>esc(l.day)+(l.tm&&l.tm!=='close'&&l.tm!=='you'?' '+esc(l.tm):'');
+function checkedText(){if(!status||!status.checked)return '';const d=new Date(status.checked);if(isNaN(d))return '';return ' · checked '+d.toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'})}
 
 function newsList(t){const n=news[t];
  if(!n||!n.items)return '<p class="sub">No headlines saved for this stock yet.</p>';
@@ -148,16 +152,16 @@ function renderTop(){
  $('#sMega').textContent=money(res.value('mega'));$('#sGen').textContent=money(res.value('gen'));
  $('#sOpen').textContent=Object.values(res.st).filter(x=>x.ph==='active').length;
  $('#sSafe').textContent=Object.keys(info.s).filter(t=>res.saf[t]&&res.saf[t].status==='safe').length+' of '+Object.keys(info.s).length;
- $('#modeTag').textContent=res.last?'Prices as of '+res.last:'Waiting for first daily scan';
+ $('#modeTag').textContent=res.last?'Prices as of '+res.last+(res.lastTm&&res.lastTm!=='close'?' '+res.lastTm+' NY time':' close')+checkedText():'Waiting for first scan';
 }
 function renderAlerts(){
  if(err){$('#p-alerts').innerHTML='<div class="card empty">'+esc(err)+'</div>';return}
- if(!res.last){$('#p-alerts').innerHTML='<h2>Alerts</h2><div class="card empty">No data yet. The daily scan runs automatically after the market closes on weekdays (or run it by hand from the Actions tab on GitHub).</div>';return}
+ if(!res.last){$('#p-alerts').innerHTML='<h2>Alerts</h2><div class="card empty">No data yet. Prices are checked every 15 minutes while the US market is open and once more after the close.</div>';return}
  const w=genWaiting(),today=res.P.mega.log.filter(l=>l.day===res.last);
  let h='<h2>Alerts</h2><p class="lead">Generational dips need your decision. Mega Dip buys happen automatically and are listed below for reference.</p>'+syncBox();
- h+='<h3 class="sec">Generational dips</h3>'+(w.length?'<div class="grid">'+w.map(a=>'<article class="card"><h3><span>'+esc(name(a.t))+' <small class="sub">'+esc(a.t)+'</small></span><span class="drop">'+pct(a.drop)+'</span></h3><p class="sub">Used all '+cfg.maxSteps+' Mega Dip add-ons on '+esc(a.day)+' at '+usd(a.price)+' · now '+usd(res.priceOn(a.t))+'</p>'+newsList(a.t)+
+ h+='<h3 class="sec">Generational dips</h3>'+(w.length?'<div class="grid">'+w.map(a=>'<article class="card"><h3><span>'+esc(name(a.t))+' <small class="sub">'+esc(a.t)+'</small></span><span class="drop">'+pct(a.drop)+'</span></h3><p class="sub">Used all '+cfg.maxSteps+' Mega Dip add-ons on '+when(a)+' at '+usd(a.price)+' · now '+usd(res.priceOn(a.t))+'</p>'+newsList(a.t)+
   '<div class="acts"><label class="sub" for="gc-'+esc(a.t)+'">Credits</label><input id="gc-'+esc(a.t)+'" type="number" min="1" value="'+cfg.genCredits+'" style="width:90px"><button class="red" data-gbuy="'+esc(a.t)+'" data-day="'+esc(a.day)+'">Buy for Generational</button><button data-pass="'+esc(a.t)+'" data-day="'+esc(a.day)+'">Pass</button></div></article>').join('')+'</div>':'<div class="card empty">None right now.</div>');
- h+='<h3 class="sec">Mega Dip activity on '+esc(res.last)+'</h3>'+(today.length?'<div class="grid">'+today.map(l=>'<article class="card"><h3><span>'+esc(name(l.t))+' <small class="sub">'+esc(l.t)+'</small></span><span class="'+(l.type==='skip'?'bad':'good')+'">'+(l.type==='skip'?'Skipped':l.credits+' credits')+'</span></h3><p class="sub">'+esc(l.why)+' · '+usd(l.price)+'</p>'+newsList(l.t)+'</article>').join('')+'</div>':'<div class="card empty">No automatic buys today.</div>');
+ h+='<h3 class="sec">Mega Dip activity on '+esc(res.last)+'</h3>'+(today.length?'<div class="grid">'+today.map(l=>'<article class="card"><h3><span>'+esc(name(l.t))+' <small class="sub">'+esc(l.t)+'</small></span><span class="'+(l.type==='skip'?'bad':'good')+'">'+(l.type==='skip'?'Skipped':l.credits+' credits')+'</span></h3><p class="sub">'+(l.tm&&l.tm!=='close'&&l.tm!=='you'?esc(l.tm)+' NY time · ':l.tm==='close'?'At the close · ':'')+esc(l.why)+' · '+usd(l.price)+'</p>'+newsList(l.t)+'</article>').join('')+'</div>':'<div class="card empty">No automatic buys today.</div>');
  if(res.blocked.length)h+='<h3 class="sec">Big drops not bought</h3><p class="lead">These fell '+cfg.entryDrop+'%+ but so did the market or their industry, so it is probably not about the company.</p><table class="stack"><thead><tr><th>Stock</th><th class="n">Drop</th><th>Why skipped</th></tr></thead><tbody>'+res.blocked.map(b=>'<tr><td><b>'+esc(b.t)+'</b> '+esc(name(b.t))+'</td><td class="n bad">'+pct(b.d)+'</td><td>'+esc(b.why)+'</td></tr>').join('')+'</tbody></table>';
  $('#p-alerts').innerHTML=h;
 }
@@ -168,7 +172,7 @@ function portfolio(p){
   const lad=p!=='mega'?'':x.ph==='gen'?'Generational (all add-ons used)':x.ph==='active'?'Add-ons '+x.steps+'/'+cfg.maxSteps+(x.re?' · re-entered':'')+' · threshold '+usd(x.low)+(x.armed?' (armed)':''):'';
   return '<tr><td><b>'+esc(t)+'</b> '+esc(name(t))+'</td>'+(p==='mega'?'<td>'+lad+'</td>':'')+'<td class="n">'+money(q.cost)+'</td><td class="n">'+money(now)+'</td><td class="n '+(g>=0?'good':'bad')+'">'+pct(g)+'</td><td><button data-sell="'+esc(t)+'" data-p="'+p+'">Sell</button></td></tr>'}).join('')+'</tbody></table>':'<div class="card empty">No positions yet.</div>';
  const log=P.log.slice(-40).reverse();
- if(log.length)h+='<h3 class="sec">Activity</h3><table class="stack"><thead><tr><th>Date</th><th>Stock</th><th>What happened</th><th class="n">Amount</th></tr></thead><tbody>'+log.map(l=>'<tr><td>'+esc(l.day)+'</td><td><b>'+esc(l.t)+'</b></td><td>'+(l.type==='sell'?'Sold ('+pct(l.gain)+')':l.type==='skip'?'<span class="bad">Skipped</span>: '+esc(l.why):esc(l.why))+'</td><td class="n">'+(l.amount!=null?money(l.amount):l.credits+' cr')+'</td></tr>').join('')+'</tbody></table>';
+ if(log.length)h+='<h3 class="sec">Activity</h3><table class="stack"><thead><tr><th>Date</th><th>Stock</th><th>What happened</th><th class="n">Amount</th></tr></thead><tbody>'+log.map(l=>'<tr><td>'+when(l)+'</td><td><b>'+esc(l.t)+'</b></td><td>'+(l.type==='sell'?'Sold ('+pct(l.gain)+')':l.type==='skip'?'<span class="bad">Skipped</span>: '+esc(l.why):esc(l.why))+'</td><td class="n">'+(l.amount!=null?money(l.amount):l.credits+' cr')+'</td></tr>').join('')+'</tbody></table>';
  return h;
 }
 function renderMega(){$('#p-mega').innerHTML=syncBox()+'<h2>Mega Dip</h2><p class="lead">Fully automatic. Buys '+cfg.entryCredits+' credits when a safe company falls '+cfg.entryDrop+'% within '+cfg.window+' trading days, then '+cfg.stepCredits+' credits for each further '+cfg.step+'% drop. 1 credit = $'+cfg.credit+'. Selling is up to you; selling restarts that stock\'s ladder.</p>'+(res?portfolio('mega'):'')}
@@ -185,7 +189,7 @@ function renderRules(){
  const c=cfg,li=a=>'<ul class="rl">'+a.map(x=>'<li>'+x+'</li>').join('')+'</ul>';
  $('#p-rules').innerHTML='<h2>Rules</h2><p class="lead">These live in the config.json file on GitHub, so the daily scan and this page always use the same rules. To change one, ask Claude or edit that file.</p>'+
  '<div class="card"><h3>Safety filter</h3>'+li(['Drop the smallest '+c.smallPct+'% of the S&P 500','Must have made a profit over the last 12 months: '+(c.needProfit?'yes':'no'),'Debt no more than '+c.maxDE+'× what the company owns','Profit at least '+c.minCov+'× its interest payments','Companies with missing numbers are not bought'])+'</div>'+
- '<div class="card"><h3>Mega Dip (automatic)</h3>'+li(['1 credit = $'+c.credit+'. Starting cash: '+money(c.startCash.mega),'Entry: falls '+c.entryDrop+'% from its highest close in the last '+c.window+' trading days → buy '+c.entryCredits+' credits','Add-on: each further '+c.step+'% drop from the last buy price → buy '+c.stepCredits+' credits','Threshold: the lowest buy price. After the stock climbs '+c.recover+'% above it, a return to it buys '+c.reCredits+' credits, and later add-ons cost '+c.reStepCredits+' credits','At most '+c.maxSteps+' add-ons in total per stock, then it becomes a Generational alert','No entry if the S&P 500 is down '+c.mktMax+'%+ or the company\'s industry peers are down '+c.indMax+'%+ over the same days','If there is not enough cash, the buy is skipped'])+'</div>'+
+ '<div class="card"><h3>Mega Dip (automatic)</h3>'+li(['Prices are checked every 15 minutes while the US market is open, and again at the close. Buys happen at the price seen at that check.','1 credit = $'+c.credit+'. Starting cash: '+money(c.startCash.mega),'Entry: falls '+c.entryDrop+'% from its highest close in the last '+c.window+' trading days → buy '+c.entryCredits+' credits','Add-on: each further '+c.step+'% drop from the last buy price → buy '+c.stepCredits+' credits','Threshold: the lowest buy price. After the stock climbs '+c.recover+'% above it, a return to it buys '+c.reCredits+' credits, and later add-ons cost '+c.reStepCredits+' credits','At most '+c.maxSteps+' add-ons in total per stock, then it becomes a Generational alert','No entry if the S&P 500 is down '+c.mktMax+'%+ or the company\'s industry peers are down '+c.indMax+'%+ over the same days','If there is not enough cash, the buy is skipped'])+'</div>'+
  '<div class="card"><h3>Generational (you decide)</h3>'+li(['Alert when a stock uses all '+c.maxSteps+' add-ons (about '+Math.round((1-(1-c.entryDrop/100)*Math.pow(1-c.step/100,c.maxSteps))*100)+'% below its high)','GitHub also opens an issue, which notifies you','Suggested buy: '+c.genCredits+' credits. Starting cash: '+money(c.startCash.gen),'All selling, in both portfolios, is your decision'])+'</div>';
 }
 function renderBackup(){

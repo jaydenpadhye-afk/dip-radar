@@ -1,6 +1,7 @@
 /* Dip Radar rules engine.
-   Used by both the website (to show the portfolios) and the daily GitHub job (to send alerts),
-   so both always agree. It replays every trading day from config.startDate:
+   Used by both the website (to show the portfolios) and the GitHub jobs (to buy and alert),
+   so both always agree. It replays every price check from config.startDate, in order:
+   each trading day's market-hours checks (data/intraday.json), then that day's close.
    - Mega Dip: automatic buys on a "ladder" when a safe company drops.
    - Generational: only buys/sells the person makes by hand (passed in as `events`). */
 (function (root) {
@@ -26,34 +27,61 @@
     return out;
   }
 
-  // % change from the highest close in the previous `w` trading days to day i.
-  function dropFromHigh(arr, i, w) {
-    if (!arr || arr[i] == null) return null;
+  // Highest close in the `w` trading days before day i (day i itself is not included).
+  function highBefore(arr, i, w) {
+    if (!arr) return null;
     let h = null;
-    for (let j = Math.max(0, i - w); j < i; j++) if (arr[j] != null) h = h == null ? arr[j] : Math.max(h, arr[j]);
-    return h == null ? null : (arr[i] / h - 1) * 100;
+    for (let j = Math.max(0, i - w); j < Math.min(i, arr.length); j++) if (arr[j] != null) h = h == null ? arr[j] : Math.max(h, arr[j]);
+    return h;
+  }
+  // % change of `price` from that high. Kept for older callers: dropFromHigh(arr, i, w) uses arr[i].
+  function dropFromHigh(arr, i, w, price) {
+    const p = price === undefined ? (arr ? arr[i] : null) : price;
+    if (p == null) return null;
+    const h = highBefore(arr, i, w);
+    return h == null ? null : (p / h - 1) * 100;
   }
 
-  function run(prices, info, cfg, events) {
-    const D = (prices && prices.dates) || [], C = (prices && prices.c) || {};
+  function run(prices, info, cfg, events, intraday) {
+    const D = (prices && prices.dates) || [], C = (prices && prices.c) || {}, ID = intraday || {};
     const saf = safety(info, cfg), s = (info && info.s) || {};
     const P = { mega: { cash: cfg.startCash.mega, pos: {}, log: [] }, gen: { cash: cfg.startCash.gen, pos: {}, log: [] } };
     const st = {}, alerts = [], blocked = [];
-    const tickers = Object.keys(C).filter(t => t !== 'SPY');
+    // Days with a saved close, then any later day that so far only has market-hours checks.
+    const days = D.slice();
+    Object.keys(ID).filter(d => d > (D[D.length - 1] || '')).sort().forEach(d => days.push(d));
+    const tset = new Set(Object.keys(C));
+    for (const d in ID) for (const pt of ID[d] || []) for (const t in (pt.p || {})) tset.add(t);
+    tset.delete('SPY');
+    const tickers = [...tset];
     const groups = {};
     for (const t of tickers) { const ind = s[t] && s[t].ind; if (ind) (groups[ind] = groups[ind] || []).push(t); }
     const evs = (events || []).slice().sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : a.n - b.n);
-    let start = cfg.startDate ? D.findIndex(d => d >= cfg.startDate) : -1;
-    if (start < 0) start = D.length; // not started yet
-    const lastI = D.length - 1;
+    let start = cfg.startDate ? days.findIndex(d => d >= cfg.startDate) : -1;
+    if (start < 0) start = days.length; // not started yet
+    const lastI = days.length - 1;
+    const pointsOf = i => {
+      const pts = (ID[days[i]] || []).filter(p => p && p.p && p.tm).slice().sort((a, b) => a.tm < b.tm ? -1 : 1).map(p => ({ tm: p.tm, get: t => p.p[t] == null ? null : p.p[t] }));
+      if (i < D.length) pts.push({ tm: 'close', get: t => C[t] ? (C[t][i] == null ? null : C[t][i]) : null });
+      return pts;
+    };
+    const dropAt = (t, i, price) => dropFromHigh(C[t], i, cfg.window, price);
+    // Latest known price of t on day i: its close if saved, else the last market-hours check, else an earlier close.
+    const priceAt = (t, i) => {
+      if (i < D.length && C[t] && C[t][i] != null) return C[t][i];
+      if (i >= D.length) { const pts = ID[days[i]] || []; let best = null, tm = ''; for (const p of pts) if (p && p.p && p.p[t] != null && p.tm >= tm) { best = p.p[t]; tm = p.tm; } if (best != null) return best; }
+      const a = C[t]; if (!a) return null;
+      for (let j = Math.min(i, a.length - 1); j >= 0; j--) if (a[j] != null) return a[j];
+      return null;
+    };
 
-    function buy(p, t, credits, price, day, why) {
+    function buy(p, t, credits, price, day, tm, why) {
       const cost = credits * cfg.credit, pf = P[p];
-      if (pf.cash < cost - 1e-9) { pf.log.push({ day, t, type: 'skip', credits, price, why: why + ' (not enough cash)' }); return false; }
+      if (pf.cash < cost - 1e-9) { pf.log.push({ day, tm, t, type: 'skip', credits, price, why: why + ' (not enough cash)' }); return false; }
       pf.cash -= cost;
       const q = pf.pos[t] || (pf.pos[t] = { sh: 0, cost: 0, first: day });
       q.sh += cost / price; q.cost += cost;
-      pf.log.push({ day, t, type: 'buy', credits, amount: cost, price, why });
+      pf.log.push({ day, tm, t, type: 'buy', credits, amount: cost, price, why });
       return true;
     }
     function sell(p, t, price, day) {
@@ -63,52 +91,56 @@
       P[p].log.push({ day, t, type: 'sell', amount: value, price, gain: (value / q.cost - 1) * 100, why: 'Sold by you' });
       delete P[p].pos[t];
     }
-    const priceOn = (t, i) => { const a = C[t]; if (!a) return null; for (let j = i; j >= 0; j--) if (a[j] != null) return a[j]; return null; };
 
     let e = 0;
-    for (let i = start; i < D.length; i++) {
-      const day = D[i];
-      const mkt = dropFromHigh(C.SPY, i, cfg.window);
-      for (const t of tickers) {
-        const price = C[t][i];
-        if (price == null) continue;
-        const x = st[t] || (st[t] = { ph: 'idle' });
-        if (x.ph === 'idle') {
-          if (!saf[t] || saf[t].status !== 'safe') continue;
-          const d = dropFromHigh(C[t], i, cfg.window);
-          if (d == null || d > -cfg.entryDrop + 1e-6) continue;
-          const g = (s[t] && groups[s[t].ind]) || [];
-          const peer = median(g.filter(u => u !== t).map(u => dropFromHigh(C[u], i, cfg.window)));
-          const peerN = g.filter(u => u !== t && dropFromHigh(C[u], i, cfg.window) != null).length;
-          if (mkt != null && mkt <= -cfg.mktMax + 1e-6) { if (i === lastI) blocked.push({ t, d, why: 'whole market down ' + mkt.toFixed(1) + '%' }); continue; }
-          if (peerN >= 2 && peer <= -cfg.indMax + 1e-6) { if (i === lastI) blocked.push({ t, d, why: (s[t].ind || 'industry') + ' peers down ' + peer.toFixed(1) + '%' }); continue; }
-          if (buy('mega', t, cfg.entryCredits, price, day, 'Entry: down ' + (-d).toFixed(1) + '% from its ' + cfg.window + '-day high'))
-            st[t] = { ph: 'active', last: price, low: price, steps: 0, re: false, armed: false, entryDay: day, peak: price / (1 + d / 100) };
-        } else if (x.ph === 'active') {
-          if (price >= x.low * (1 + cfg.recover / 100) - 1e-6) x.armed = true;
-          if (x.steps < cfg.maxSteps && price <= x.last * (1 - cfg.step / 100) + 1e-6) {
-            const cr = x.re ? cfg.reStepCredits : cfg.stepCredits;
-            if (buy('mega', t, cr, price, day, 'Add-on ' + (x.steps + 1) + ' of ' + cfg.maxSteps + ': down ' + cfg.step + '% from last buy')) {
-              x.last = price; x.low = Math.min(x.low, price); x.steps++;
-              if (x.steps >= cfg.maxSteps) { x.ph = 'gen'; x.genDay = day; x.genPrice = price; alerts.push({ t, day, price, drop: (price / x.peak - 1) * 100 }); }
+    for (let i = start; i < days.length; i++) {
+      const day = days[i], pts = pointsOf(i);
+      pts.forEach((pt, k) => {
+        const final = i === lastI && k === pts.length - 1, tm = pt.tm;
+        const mkt = dropAt('SPY', i, pt.get('SPY'));
+        for (const t of tickers) {
+          const price = pt.get(t);
+          if (price == null) continue;
+          const x = st[t] || (st[t] = { ph: 'idle' });
+          if (x.ph === 'idle') {
+            if (!saf[t] || saf[t].status !== 'safe') continue;
+            const d = dropAt(t, i, price);
+            if (d == null || d > -cfg.entryDrop + 1e-6) continue;
+            const g = (s[t] && groups[s[t].ind]) || [];
+            const pd = g.filter(u => u !== t).map(u => dropAt(u, i, pt.get(u)));
+            const peer = median(pd), peerN = pd.filter(v => v != null).length;
+            if (mkt != null && mkt <= -cfg.mktMax + 1e-6) { if (final) blocked.push({ t, d, why: 'whole market down ' + mkt.toFixed(1) + '%' }); continue; }
+            if (peerN >= 2 && peer <= -cfg.indMax + 1e-6) { if (final) blocked.push({ t, d, why: (s[t].ind || 'industry') + ' peers down ' + peer.toFixed(1) + '%' }); continue; }
+            if (buy('mega', t, cfg.entryCredits, price, day, tm, 'Entry: down ' + (-d).toFixed(1) + '% from its ' + cfg.window + '-day high'))
+              st[t] = { ph: 'active', last: price, low: price, steps: 0, re: false, armed: false, entryDay: day, peak: price / (1 + d / 100) };
+          } else if (x.ph === 'active') {
+            if (price >= x.low * (1 + cfg.recover / 100) - 1e-6) x.armed = true;
+            if (x.steps < cfg.maxSteps && price <= x.last * (1 - cfg.step / 100) + 1e-6) {
+              const cr = x.re ? cfg.reStepCredits : cfg.stepCredits;
+              if (buy('mega', t, cr, price, day, tm, 'Add-on ' + (x.steps + 1) + ' of ' + cfg.maxSteps + ': down ' + cfg.step + '% from last buy')) {
+                x.last = price; x.low = Math.min(x.low, price); x.steps++;
+                if (x.steps >= cfg.maxSteps) { x.ph = 'gen'; x.genDay = day; x.genPrice = price; alerts.push({ t, day, tm, price, drop: (price / x.peak - 1) * 100 }); }
+              }
+            } else if (x.armed && price <= x.low + 1e-6) {
+              if (buy('mega', t, cfg.reCredits, price, day, tm, 'Back at its lowest buy price (threshold)')) { x.re = true; x.armed = false; x.last = price; x.low = price; }
             }
-          } else if (x.armed && price <= x.low + 1e-6) {
-            if (buy('mega', t, cfg.reCredits, price, day, 'Back at its lowest buy price (threshold)')) { x.re = true; x.armed = false; x.last = price; x.low = price; }
           }
         }
-      }
-      // The person's own buys and sells, applied at that day's closing price.
+      });
+      // The person's own buys and sells, applied at that day's latest price.
       while (e < evs.length && (evs[e].day <= day || i === lastI)) {
-        const v = evs[e++], price = priceOn(v.t, i);
+        const v = evs[e++], price = priceAt(v.t, i);
         if (price == null) continue;
-        if (v.type === 'buy') buy(v.p, v.t, v.credits, price, day, 'Bought by you');
+        if (v.type === 'buy') buy(v.p, v.t, v.credits, price, day, 'you', 'Bought by you');
         else if (v.type === 'sell') { sell(v.p, v.t, price, day); if (v.p === 'mega') st[v.t] = { ph: 'idle' }; }
       }
     }
-    const value = p => P[p].cash + Object.entries(P[p].pos).reduce((a, [t, q]) => a + q.sh * (priceOn(t, lastI) || 0), 0);
-    return { P, st, alerts, blocked, saf, last: D[lastI] || null, started: start < D.length, value, priceOn: t => priceOn(t, lastI), dropFromHigh: t => dropFromHigh(C[t], lastI, cfg.window) };
+    const now = t => lastI < 0 ? null : priceAt(t, lastI);
+    const value = p => P[p].cash + Object.entries(P[p].pos).reduce((a, [t, q]) => a + q.sh * (now(t) || 0), 0);
+    const lastPts = lastI < 0 ? [] : pointsOf(lastI);
+    return { P, st, alerts, blocked, saf, last: days[lastI] || null, lastTm: lastPts.length ? lastPts[lastPts.length - 1].tm : null, started: start < days.length, value, priceOn: now, dropFromHigh: t => lastI < 0 ? null : dropAt(t, lastI, now(t)) };
   }
 
-  const api = { run, safety, dropFromHigh, median };
+  const api = { run, safety, dropFromHigh, highBefore, median };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DipEngine = api;
 })(this);

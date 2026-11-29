@@ -11,7 +11,7 @@ permissions:
   issues: write     # open an alert issue for Generational dips
 
 concurrency:
-  group: data-updates
+  group: scans
   cancel-in-progress: false
 
 jobs:
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Scan the S&P 500
+      - name: Save closing prices and run the rules
         env:
           FINNHUB_KEY: ${{ secrets.FINNHUB_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

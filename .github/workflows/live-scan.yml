@@ -1,0 +1,42 @@
+name: Market-hours scan
+
+on:
+  schedule:
+    # Every 15 minutes from 13:07 to 20:52 UTC, Monday to Friday. That covers the US market
+    # (9:30 to 16:00 New York time) in both summer and winter; the script skips runs while the
+    # market is closed, including holidays. Odd minutes avoid GitHub's busy top of the hour.
+    - cron: "7,22,37,52 13-20 * * 1-5"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write   # save the checks
+  issues: write     # open an alert issue for Generational dips
+
+concurrency:
+  group: scans      # one scan at a time; a late run waits instead of overlapping
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check prices
+        env:
+          MODE: live
+          FINNHUB_KEY: ${{ secrets.FINNHUB_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/daily.js
+      - name: Save
+        run: |
+          git config user.name "dip-radar-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet && exit 0
+          git commit -m "Market check $(date -u +%FT%H:%MZ)"
+          git pull --rebase
+          git push

@@ -9,7 +9,7 @@ permissions:
   issues: write     # reply to and close the decisions issue
 
 concurrency:
-  group: data-updates
+  group: decisions
   cancel-in-progress: false
 
 jobs:

@@ -32,4 +32,21 @@ eq('skip when out of cash',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.type),['bu
 r=E.run(mk([100,100,90,95,99,99,99,99,99,99,88]),info,cfg,[{type:'sell',p:'mega',t:'A',day:'d04',n:1},{type:'buy',p:'gen',t:'A',credits:20,day:'d05',n:2}]);
 eq('sell then fresh entry',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.type),['buy','sell','buy']);
 eq('gen buy',r.P.gen.log.map(l=>l.credits),[20]);
+// 8: intraday dip that recovers by the close is still bought, at the intraday price
+let base=mk([100,100,100]);
+r=E.run(base,info,cfg,[],{d02:[{tm:'10:07',p:{SPY:100,A:89}},{tm:'11:07',p:{SPY:100,A:95}}]});
+eq('intraday dip bought',r.P.mega.log.filter(l=>l.t==='A').map(l=>[l.tm,l.price]),[['10:07',89]]);
+// 9: day not closed yet (only market-hours checks): ladder runs and alerts with a time
+base=mk([100,100]);
+r=E.run(base,info,cfg,[],{d02:[{tm:'10:00',p:{SPY:100,A:90}},{tm:'11:00',p:{SPY:100,A:85.5}},{tm:'12:00',p:{SPY:100,A:81.2}},{tm:'13:00',p:{SPY:100,A:77.1}},{tm:'14:00',p:{SPY:100,A:73.2}}]});
+eq('pending-day ladder',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.credits),[5,8,8,8,8]);
+eq('pending-day alert time',r.alerts.map(a=>[a.t,a.day,a.tm]),[['A','d02','14:00']]);
+eq('last check shown',[r.last,r.lastTm],['d02','14:00']);
+// 10: checks are replayed in time order, before that day's close; no double buy at the close
+base=mk([100,100,91]);
+r=E.run(base,info,cfg,[],{d02:[{tm:'14:00',p:{SPY:100,A:92}},{tm:'10:00',p:{SPY:100,A:90}}]});
+eq('time order then close',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.tm),['10:00']);
+// 11: market sell-off during the day blocks entry
+r=E.run(mk([100,100,100]),info,cfg,[],{d02:[{tm:'10:00',p:{SPY:97,A:89}}]});
+eq('intraday market drop blocks',r.P.mega.log.length,0);
 process.exit(ok?0:1);
