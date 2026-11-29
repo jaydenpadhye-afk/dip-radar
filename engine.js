@@ -7,7 +7,12 @@
 (function (root) {
   const median = a => { a = a.filter(v => v != null).sort((x, y) => x - y); if (!a.length) return null; const m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
 
-  // Safety filter: which companies the Mega Dip is allowed to buy.
+  // Safety filter: which companies the Mega Dip is allowed to buy. Aim: big, profitable companies
+  // that can easily pay their debts. Debt vs. net worth is optional (cfg.maxDE), because share
+  // buybacks make it misleading; interest cover measures ability to pay directly. Banks, insurers and
+  // other financial firms skip interest cover, since borrowing and lending is their business.
+  // Regulated utilities normally run lower cover, so they get their own bar (cfg.minCovUtility).
+  const FIN = /^(Banking|Financial Services|Insurance)$/;
   function safety(info, cfg) {
     const s = (info && info.s) || {};
     const caps = Object.values(s).map(x => x.cap).filter(v => v != null).sort((a, b) => a - b);
@@ -18,8 +23,10 @@
       const checks = [
         { k: 'Size', ok: x.cap == null ? null : (cut == null ? true : x.cap >= cut) },
         { k: 'Profit', ok: !cfg.needProfit ? true : x.pm == null ? null : x.pm > 0 },
-        { k: 'Debt', ok: x.de == null ? null : (x.de >= 0 && x.de <= cfg.maxDE) },
-        { k: 'Interest', ok: x.cov == null ? null : x.cov >= cfg.minCov }
+        { k: 'Debt', ok: cfg.maxDE == null ? true : x.de == null ? null : (x.de >= 0 && x.de <= cfg.maxDE) },
+        // Negative cover on a profitable company means it earns more interest than it pays.
+        // Missing cover on a profitable company usually means little or no debt (or a bank).
+        { k: 'Interest', ok: FIN.test(x.ind || '') ? true : (x.cov == null || x.cov < 0) ? (x.pm == null ? null : x.pm > 0) : x.cov >= (x.ind === 'Utilities' && cfg.minCovUtility != null ? cfg.minCovUtility : cfg.minCov) }
       ];
       const status = checks.some(c => c.ok === false) ? 'out' : checks.some(c => c.ok === null) ? 'unk' : 'safe';
       out[t] = { status, checks };
@@ -33,6 +40,13 @@
     let h = null;
     for (let j = Math.max(0, i - w); j < Math.min(i, arr.length); j++) if (arr[j] != null) h = h == null ? arr[j] : Math.max(h, arr[j]);
     return h;
+  }
+  // Average close over the `n` trading days before day i, or null if there are fewer than `min`.
+  function avgBefore(arr, i, n, min) {
+    if (!arr) return null;
+    let sum = 0, k = 0;
+    for (let j = Math.max(0, i - n); j < Math.min(i, arr.length); j++) if (arr[j] != null) { sum += arr[j]; k++; }
+    return k >= (min || 1) ? sum / k : null;
   }
   // % change of `price` from that high. Kept for older callers: dropFromHigh(arr, i, w) uses arr[i].
   function dropFromHigh(arr, i, w, price) {
@@ -121,6 +135,9 @@
             if (!saf[t] || saf[t].status !== 'safe') continue;
             const d = dropAt(t, i, price);
             if (d == null || d > -cfg.entryDrop + 1e-6) continue;
+            // Spike check: a fall back to normal after a jump is not a dip. Must also be below the longer average.
+            const avg = cfg.avgDays ? avgBefore(C[t], i, cfg.avgDays, 1) : null;
+            if (avg != null && price > avg * (1 - (cfg.belowAvg || 0) / 100) + 1e-6) { if (final) blocked.push({ t, d, why: 'only ' + Math.max(0, (1 - price / avg) * 100).toFixed(1) + '% below its ' + cfg.avgDays + '-day average, so probably giving back a recent jump' }); continue; }
             const g = (s[t] && groups[s[t].ind]) || [];
             const pd = g.filter(u => u !== t).map(u => dropAt(u, i, pt.get(u)));
             const peer = median(pd), peerN = pd.filter(v => v != null).length;
@@ -156,6 +173,6 @@
     return { P, st, alerts, blocked, saf, last: days[lastI] || null, lastTm: lastPts.length ? lastPts[lastPts.length - 1].tm : null, started: start < days.length, value, priceOn: now, dropFromHigh: t => lastI < 0 ? null : dropAt(t, lastI, now(t)) };
   }
 
-  const api = { run, safety, dropFromHigh, highBefore, median, flagged };
+  const api = { run, safety, dropFromHigh, highBefore, avgBefore, median, flagged };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DipEngine = api;
 })(this);

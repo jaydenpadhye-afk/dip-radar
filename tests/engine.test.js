@@ -1,6 +1,6 @@
 const E=require('../engine.js');
-const cfg={startDate:'d00',credit:10,startCash:{mega:10000,gen:10000},entryDrop:10,window:7,step:5,entryCredits:5,stepCredits:8,reCredits:10,reStepCredits:15,maxSteps:4,recover:10,mktMax:2,indMax:5,smallPct:0,maxDE:2,minCov:3,needProfit:true};
-const info={s:{A:{n:'A',ind:'X',cap:100,de:1,pm:10,cov:10},B:{n:'B',ind:'Y',cap:100,de:5,pm:10,cov:10}}};
+const cfg={avgDays:30,belowAvg:5,startDate:'d00',credit:10,startCash:{mega:10000,gen:10000},entryDrop:10,window:7,step:5,entryCredits:5,stepCredits:8,reCredits:10,reStepCredits:15,maxSteps:4,recover:10,mktMax:2,indMax:5,smallPct:0,maxDE:2,minCov:3,needProfit:true};
+const info={s:{A:{n:'A',ind:'X',cap:100,de:1,pm:10,cov:10},B:{n:'B',ind:'Y',cap:100,de:1,pm:10,cov:1}}};
 function mk(a){const d=a.map((_,i)=>'d'+String(i).padStart(2,'0'));return {dates:d,c:{SPY:a.map(()=>100),A:a,B:a}}}
 let ok=true;const eq=(n,a,b)=>{const p=JSON.stringify(a)===JSON.stringify(b);if(!p)ok=false;console.log((p?'PASS ':'FAIL ')+n,p?'':JSON.stringify(a)+' vs '+JSON.stringify(b))};
 // 1: drop 10 then 5% steps from each buy price -> entry + 4 add-ons -> generational
@@ -58,4 +58,12 @@ r=E.run(mk([100,100,90,85.5]),info,cfg,[],{},{A:{day:'d03',tm:'close',until:'d40
 eq('flag stops add-ons',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.credits),[5]);
 r=E.run(mk([100,100,90]),info,cfg,[],{},{A:{day:'d00',tm:'close',until:'d01',word:'fraud'}});
 eq('flag expires',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.credits),[5]);
+// 13: spike then give-back is not a dip; a real drop below the average is
+r=E.run(mk([100,100,100,115,103.5]),info,cfg,[]);
+eq('spike give-back skipped',[r.P.mega.log.length,r.blocked.map(b=>b.t)],[0,['A']]);
+r=E.run(mk([100,100,100,115,95]),info,cfg,[]);
+eq('drop below average bought',r.P.mega.log.filter(l=>l.t==='A').length,1);
+// 14: filter: financial firms skip interest cover; profitable firms with negative or missing cover pass; debt rule off
+const sf=E.safety({s:{BK:{ind:'Banking',cap:100,pm:20,cov:null,de:9},CASH:{ind:'Tech',cap:100,pm:20,cov:-5,de:0.1},NOCOV:{ind:'Tech',cap:100,pm:20,cov:null},LOSS:{ind:'Tech',cap:100,pm:-5,cov:-2},LOW:{ind:'Tech',cap:100,pm:5,cov:1.5,de:5}}},Object.assign({},cfg,{maxDE:null}));
+eq('filter',['BK','CASH','NOCOV','LOSS','LOW'].map(t=>sf[t].status),['safe','safe','safe','out','out']);
 process.exit(ok?0:1);

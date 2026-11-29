@@ -18,8 +18,11 @@
   "indMax": 5,
   "smallPct": 20,
   "needProfit": true,
-  "maxDE": 2,
+  "maxDE": null,
   "minCov": 3,
+  "minCovUtility": 2,
   "genCredits": 20,
-  "flagDays": 30
+  "flagDays": 30,
+  "avgDays": 30,
+  "belowAvg": 5
 }
