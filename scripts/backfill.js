@@ -20,11 +20,12 @@ const r2 = v => Math.round(v * 100) / 100;
 const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; dip-radar-backfill/1.0)' };
 
 async function get(url, type) {
-  for (let k = 0; k < 4; k++) {
+  // One quick retry only: if a source is blocking us, move on rather than wait (see the switch below).
+  for (let k = 0; k < 2; k++) {
     let res;
-    try { res = await fetch(url, { headers: UA }); } catch (e) { await wait(2000 * (k + 1)); continue; }
+    try { res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(20000) }); } catch (e) { await wait(3000); continue; }
     await wait(GAP);
-    if (res.status === 429 || res.status >= 500) { await wait(15000 * (k + 1)); continue; }
+    if (res.status === 429 || res.status >= 500) { await wait(5000); continue; }
     if (!res.ok) return null;
     return type === 'json' ? res.json().catch(() => null) : res.text();
   }
@@ -63,9 +64,14 @@ async function main() {
   const first = prices.dates[0] || '9999-12-31';
 
   const hist = {}, src = { yahoo: 0, stooq: 0, none: [] };
+  let yahooFails = 0;
   for (const [n, t] of tickers.entries()) {
-    let h = await yahoo(t), s = 'yahoo';
+    // If Yahoo fails 5 times in a row it is probably blocking us: try Stooq first from then on.
+    const yahooFirst = yahooFails < 5;
+    let h = yahooFirst ? await yahoo(t) : null, s = 'yahoo';
+    if (yahooFirst) yahooFails = h ? 0 : yahooFails + 1;
     if (!h || Object.keys(h).length < 150) { const h2 = await stooq(t); if (h2 && (!h || Object.keys(h2).length > Object.keys(h).length)) { h = h2; s = 'stooq'; } }
+    if (!h && !yahooFirst) { h = await yahoo(t); s = 'yahoo'; }
     if (h) { hist[t] = h; src[s]++; } else src.none.push(t);
     if ((n + 1) % 50 === 0) console.log('Downloaded ' + (n + 1) + ' of ' + tickers.length);
   }
@@ -92,7 +98,7 @@ async function main() {
   }
 
   // Merge: new days go in front; saved days are untouched.
-  const out = { dates: newDates.concat(prices.dates), c: {} };
+  const out = Object.assign({}, prices, { dates: newDates.concat(prices.dates), c: {} });
   const all = new Set([...Object.keys(prices.c), ...tickers]);
   for (const t of all) {
     const old = prices.c[t] || prices.dates.map(() => null);
