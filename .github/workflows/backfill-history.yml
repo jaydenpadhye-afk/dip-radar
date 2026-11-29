@@ -1,0 +1,42 @@
+name: Download price history
+
+# Run by hand, once: Actions tab -> "Download price history" -> Run workflow.
+# Adds about a year of daily closing prices before the first saved day.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Test only (download and check, save nothing)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scans      # never at the same time as a price scan, since both write the price file
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Download and check
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node scripts/backfill.js
+      - name: Save
+        if: ${{ !inputs.dry_run }}
+        run: |
+          git config user.name "dip-radar-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/prices.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Add one year of price history"
+          git pull --rebase
+          git push
