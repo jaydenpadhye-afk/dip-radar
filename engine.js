@@ -41,6 +41,22 @@
     for (let j = Math.max(0, i - w); j < Math.min(i, arr.length); j++) if (arr[j] != null) h = h == null ? arr[j] : Math.max(h, arr[j]);
     return h;
   }
+  // Does a move from `prev` to `now` look like a stock split (e.g. exactly half, a third, or 2/3)?
+  // Returns the ratio (now/prev) if so. Real crashes almost never land within 1.5% of these.
+  const SPLITS = [2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30, 40, 50, 1.5];
+  function splitRatio(prev, now) {
+    if (!(prev > 0) || !(now > 0)) return null;
+    const r = now / prev;
+    if (r > 0.7 && r < 1.4) return null;
+    for (const n of SPLITS) for (const x of [1 / n, n]) if (Math.abs(r / x - 1) < 0.015) return x;
+    return null;
+  }
+  // Last saved close before day i.
+  function prevClose(arr, i) {
+    if (!arr) return null;
+    for (let j = Math.min(i, arr.length) - 1; j >= 0; j--) if (arr[j] != null) return arr[j];
+    return null;
+  }
   // Average close over the `n` trading days before day i, or null if there are fewer than `min`.
   function avgBefore(arr, i, n, min) {
     if (!arr) return null;
@@ -125,6 +141,8 @@
           const price = pt.get(t);
           if (price == null) continue;
           const x = st[t] || (st[t] = { ph: 'idle' });
+          // Looks like a stock split that the evening scan has not adjusted for yet: ignore this price.
+          if (splitRatio(prevClose(C[t], i), price)) { if (final && (x.ph === 'active' || (x.ph === 'idle' && saf[t] && saf[t].status === 'safe'))) blocked.push({ t, d: dropAt(t, i, price), why: 'price moved like a stock split, so it is ignored until history is adjusted' }); continue; }
           const fl = x.ph !== 'gen' && flagged(flags, t, day, tm);
           if (fl) {
             const d = dropAt(t, i, price);
@@ -173,6 +191,6 @@
     return { P, st, alerts, blocked, saf, last: days[lastI] || null, lastTm: lastPts.length ? lastPts[lastPts.length - 1].tm : null, started: start < days.length, value, priceOn: now, dropFromHigh: t => lastI < 0 ? null : dropAt(t, lastI, now(t)) };
   }
 
-  const api = { run, safety, dropFromHigh, highBefore, avgBefore, median, flagged };
+  const api = { run, safety, dropFromHigh, highBefore, avgBefore, median, flagged, splitRatio, prevClose };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DipEngine = api;
 })(this);

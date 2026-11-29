@@ -108,6 +108,15 @@ async function main() {
       } catch (e) { console.log(t + ': ' + e.message); }
     }
     console.log('Closing prices for ' + day + ': ' + got + ' of ' + tickers.length);
+    // Stock splits: if today's close is exactly 1/2, 1/3, 2/3 ... of yesterday's, scale all earlier
+    // prices the same way so the rules see the true change. Holdings replay with the new numbers too.
+    for (const t in prices.c) {
+      const arr = prices.c[t], ratio = E.splitRatio(E.prevClose(arr, i), arr[i]);
+      if (!ratio) continue;
+      for (let j = 0; j < i; j++) if (arr[j] != null) arr[j] = r2(arr[j] * ratio);
+      for (const d in intraday) if (d < day) for (const pt of intraday[d]) if (pt.p && pt.p[t] != null) pt.p[t] = r2(pt.p[t] * ratio);
+      console.log('Stock split adjusted for ' + t + ': earlier prices x ' + ratio.toFixed(4));
+    }
     if (!cfg.startDate) { cfg.startDate = day; fs.writeFileSync(path.join(ROOT, 'config.json'), JSON.stringify(cfg, null, 2) + '\n'); }
 
     // Weekly safety numbers (also fills in any company we have never looked up).

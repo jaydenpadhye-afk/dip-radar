@@ -66,4 +66,10 @@ eq('drop below average bought',r.P.mega.log.filter(l=>l.t==='A').length,1);
 // 14: filter: financial firms skip interest cover; profitable firms with negative or missing cover pass; debt rule off
 const sf=E.safety({s:{BK:{ind:'Banking',cap:100,pm:20,cov:null,de:9},CASH:{ind:'Tech',cap:100,pm:20,cov:-5,de:0.1},NOCOV:{ind:'Tech',cap:100,pm:20,cov:null},LOSS:{ind:'Tech',cap:100,pm:-5,cov:-2},LOW:{ind:'Tech',cap:100,pm:5,cov:1.5,de:5}}},Object.assign({},cfg,{maxDE:null}));
 eq('filter',['BK','CASH','NOCOV','LOSS','LOW'].map(t=>sf[t].status),['safe','safe','safe','out','out']);
+// 15: a 2-for-1 stock split is not a crash: no entry and no add-ons on held shares
+r=E.run(mk([100,100,100,50]),info,cfg,[]);
+eq('split not bought',[r.P.mega.log.length,r.blocked.map(b=>b.t)],[0,['A']]);
+r=E.run(mk([100,100,90,45]),info,cfg,[]);
+eq('split no add-on',r.P.mega.log.filter(l=>l.t==='A').map(l=>l.credits),[5]);
+eq('split ratio check',[E.splitRatio(100,50),E.splitRatio(100,52),E.splitRatio(100,88)],[0.5,null,null]);
 process.exit(ok?0:1);
