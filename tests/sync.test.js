@@ -1,0 +1,11 @@
+const S=require('../scripts/sync.js');
+let ok=true;const eq=(n,a,b)=>{const p=JSON.stringify(a)===JSON.stringify(b);if(!p)ok=false;console.log((p?'PASS ':'FAIL ')+n,p?'':JSON.stringify(a)+' vs '+JSON.stringify(b))};
+const good={type:'buy',p:'gen',t:'BRK.B',day:'2026-12-01',n:1,credits:20};
+const body='Tap Submit.\n\n```json\n'+JSON.stringify({events:[good,{type:'buy',p:'gen',t:'<script>',credits:5,day:'2026-12-01',n:2},{type:'buy',p:'gen',t:'AAPL',credits:-3,day:'2026-12-01',n:3}],passed:{'AAPL:2026-12-01':'passed','bad key':'passed'}})+'\n```';
+const v=S.parseBody(body);
+eq('keeps valid, drops bad events',v.events,[good]);
+eq('keeps valid passes only',v.passed,{'AAPL:2026-12-01':'passed'});
+eq('garbage body',S.parseBody('hello'),null);
+const m1=S.merge({events:[good],passed:{}},v);
+eq('no duplicate on resync',[m1.added,m1.merged.events.length],[0,1]);
+process.exit(ok?0:1);

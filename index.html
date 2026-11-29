@@ -68,6 +68,7 @@ input[type=checkbox]{width:24px;height:24px;min-height:0;justify-self:end}
 .empty{padding:28px;text-align:center;color:var(--mut)}
 .msg{min-height:22px;font-size:14px;font-weight:600;margin-top:8px}
 .hide{display:none}
+.btnlink{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;background:var(--red);color:#fff;font-weight:600;text-decoration:none}
 pre,.scroll{overflow-x:auto}
 @media(max-width:600px){.read{grid-template-columns:1fr}.field{grid-template-columns:1fr}input[type=checkbox]{justify-self:start}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:9em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8.5em;margin-inline-start:-8.5em;color:var(--mut)}.stack td:empty{display:none}}
 @media(prefers-reduced-motion:no-preference){.dial .big{transition:color .3s}.bar i{transition:width .3s}}
@@ -110,7 +111,16 @@ const pct=v=>{if(v==null)return '?';const r=Math.round(v*10)/10;return (r>0?'+':
 const usd=v=>v==null?'?':'$'+v.toFixed(2);
 let cfg=null,prices=null,info=null,news={},res=null,tab='alerts',err='';
 try{for(const k of ['settings','live','ports','verdicts','partial','profiles','rules','demoRows'])localStorage.removeItem('dipradar_'+k)}catch(e){}
-let events=store.get('events',[]),passed=store.get('passed',{});
+let events=store.get('events',[]),passed=store.get('passed',{}),saved={events:[],passed:{}};
+const evKey=e=>e.n+'|'+e.t+'|'+e.type+'|'+e.p;
+// Decisions saved on GitHub (data/events.json) plus any made on this phone that are not synced yet.
+const allEvents=()=>{const k=new Set(saved.events.map(evKey));return saved.events.concat(events.filter(e=>!k.has(evKey(e))))};
+const allPassed=()=>Object.assign({},saved.passed,passed);
+const unsynced=()=>{const k=new Set(saved.events.map(evKey));return {events:events.filter(e=>!k.has(evKey(e))),passed:Object.fromEntries(Object.entries(passed).filter(([a,v])=>saved.passed[a]!==v))}};
+const unsyncedN=()=>{const u=unsynced();return u.events.length+Object.keys(u.passed).length};
+function repoSlug(){const h=location.hostname.match(/^([^.]+)\.github\.io$/);const r=location.pathname.split('/').filter(Boolean)[0];return h&&r?h[1]+'/'+r:'jaydenpadhye-afk/dip-radar'}
+function syncUrl(){const body='Tap **Submit**. GitHub saves these decisions for Dip Radar and closes this issue by itself.\n\n```json\n'+JSON.stringify(unsynced())+'\n```';return 'https://github.com/'+repoSlug()+'/issues/new?title='+encodeURIComponent('Dip Radar decisions '+new Date().toISOString().slice(0,10))+'&body='+encodeURIComponent(body)}
+function syncBox(){const n=unsyncedN();if(!n)return '';return '<div class="card" style="margin-bottom:16px;border-color:var(--red)"><h3>'+n+' decision'+(n>1?'s':'')+' not synced</h3><p class="sub">The daily scan and your other devices can\'t see '+(n>1?'them':'it')+' yet. Tap Sync, then Submit on GitHub. It saves by itself within a minute.</p><a class="btnlink" href="'+esc(syncUrl())+'" target="_blank" rel="noopener">Sync to GitHub</a></div>'}
 const name=t=>(info&&info.s[t]&&info.s[t].n)||t;
 const saveEv=()=>{store.set('events',events);store.set('passed',passed)};
 
@@ -119,17 +129,18 @@ async function load(){
   const g=f=>fetch(f,{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error(f);return r.json()});
   [cfg,prices,info]=await Promise.all([g('config.json'),g('data/prices.json'),g('data/info.json')]);
   try{news=await g('data/news.json')}catch(e){news={}}
+  try{const v=await g('data/events.json');saved={events:Array.isArray(v.events)?v.events:[],passed:v.passed||{}}}catch(e){}
   compute();
  }catch(e){err='Could not load the data files. Open this page from your GitHub Pages site.';}
  render();
 }
-function compute(){res=DipEngine.run(prices,info,cfg,events)}
+function compute(){res=DipEngine.run(prices,info,cfg,allEvents())}
 
 function newsList(t){const n=news[t];
  if(!n||!n.items)return '<p class="sub">No headlines saved for this stock yet.</p>';
  if(!n.items.length)return '<p class="sub">No news found that week, which can be a clue the drop is about the business itself or its industry.</p>';
  return '<ul class="news">'+n.items.map(x=>{const ok=/^https?:\/\//.test(x.u||'');return '<li>'+(ok?'<a href="'+esc(x.u)+'" target="_blank" rel="noopener">'+esc(x.h)+'</a>':esc(x.h))+'<small>'+esc(x.s)+(x.d?' · '+esc(x.d):'')+'</small></li>'}).join('')+'</ul>'}
-const genWaiting=()=>res?res.alerts.filter(a=>!passed[a.t+':'+a.day]&&res.st[a.t]&&res.st[a.t].ph==='gen'&&res.st[a.t].genDay===a.day):[];
+const genWaiting=()=>res?res.alerts.filter(a=>!allPassed()[a.t+':'+a.day]&&res.st[a.t]&&res.st[a.t].ph==='gen'&&res.st[a.t].genDay===a.day):[];
 
 function renderTop(){
  if(!res){$('#modeTag').textContent=err?'Error':'Loading…';return}
@@ -143,7 +154,7 @@ function renderAlerts(){
  if(err){$('#p-alerts').innerHTML='<div class="card empty">'+esc(err)+'</div>';return}
  if(!res.last){$('#p-alerts').innerHTML='<h2>Alerts</h2><div class="card empty">No data yet. The daily scan runs automatically after the market closes on weekdays (or run it by hand from the Actions tab on GitHub).</div>';return}
  const w=genWaiting(),today=res.P.mega.log.filter(l=>l.day===res.last);
- let h='<h2>Alerts</h2><p class="lead">Generational dips need your decision. Mega Dip buys happen automatically and are listed below for reference.</p>';
+ let h='<h2>Alerts</h2><p class="lead">Generational dips need your decision. Mega Dip buys happen automatically and are listed below for reference.</p>'+syncBox();
  h+='<h3 class="sec">Generational dips</h3>'+(w.length?'<div class="grid">'+w.map(a=>'<article class="card"><h3><span>'+esc(name(a.t))+' <small class="sub">'+esc(a.t)+'</small></span><span class="drop">'+pct(a.drop)+'</span></h3><p class="sub">Used all '+cfg.maxSteps+' Mega Dip add-ons on '+esc(a.day)+' at '+usd(a.price)+' · now '+usd(res.priceOn(a.t))+'</p>'+newsList(a.t)+
   '<div class="acts"><label class="sub" for="gc-'+esc(a.t)+'">Credits</label><input id="gc-'+esc(a.t)+'" type="number" min="1" value="'+cfg.genCredits+'" style="width:90px"><button class="red" data-gbuy="'+esc(a.t)+'" data-day="'+esc(a.day)+'">Buy for Generational</button><button data-pass="'+esc(a.t)+'" data-day="'+esc(a.day)+'">Pass</button></div></article>').join('')+'</div>':'<div class="card empty">None right now.</div>');
  h+='<h3 class="sec">Mega Dip activity on '+esc(res.last)+'</h3>'+(today.length?'<div class="grid">'+today.map(l=>'<article class="card"><h3><span>'+esc(name(l.t))+' <small class="sub">'+esc(l.t)+'</small></span><span class="'+(l.type==='skip'?'bad':'good')+'">'+(l.type==='skip'?'Skipped':l.credits+' credits')+'</span></h3><p class="sub">'+esc(l.why)+' · '+usd(l.price)+'</p>'+newsList(l.t)+'</article>').join('')+'</div>':'<div class="card empty">No automatic buys today.</div>');
@@ -160,8 +171,8 @@ function portfolio(p){
  if(log.length)h+='<h3 class="sec">Activity</h3><table class="stack"><thead><tr><th>Date</th><th>Stock</th><th>What happened</th><th class="n">Amount</th></tr></thead><tbody>'+log.map(l=>'<tr><td>'+esc(l.day)+'</td><td><b>'+esc(l.t)+'</b></td><td>'+(l.type==='sell'?'Sold ('+pct(l.gain)+')':l.type==='skip'?'<span class="bad">Skipped</span>: '+esc(l.why):esc(l.why))+'</td><td class="n">'+(l.amount!=null?money(l.amount):l.credits+' cr')+'</td></tr>').join('')+'</tbody></table>';
  return h;
 }
-function renderMega(){$('#p-mega').innerHTML='<h2>Mega Dip</h2><p class="lead">Fully automatic. Buys '+cfg.entryCredits+' credits when a safe company falls '+cfg.entryDrop+'% within '+cfg.window+' trading days, then '+cfg.stepCredits+' credits for each further '+cfg.step+'% drop. 1 credit = $'+cfg.credit+'. Selling is up to you; selling restarts that stock\'s ladder.</p>'+(res?portfolio('mega'):'')}
-function renderGen(){$('#p-gen').innerHTML='<h2>Generational</h2><p class="lead">Only your own decisions. You buy from the Alerts tab when a stock uses all its Mega Dip add-ons.</p>'+(res?portfolio('gen'):'')}
+function renderMega(){$('#p-mega').innerHTML=syncBox()+'<h2>Mega Dip</h2><p class="lead">Fully automatic. Buys '+cfg.entryCredits+' credits when a safe company falls '+cfg.entryDrop+'% within '+cfg.window+' trading days, then '+cfg.stepCredits+' credits for each further '+cfg.step+'% drop. 1 credit = $'+cfg.credit+'. Selling is up to you; selling restarts that stock\'s ladder.</p>'+(res?portfolio('mega'):'')}
+function renderGen(){$('#p-gen').innerHTML=syncBox()+'<h2>Generational</h2><p class="lead">Only your own decisions. You buy from the Alerts tab when a stock uses all its Mega Dip add-ons.</p>'+(res?portfolio('gen'):'')}
 function renderCos(){
  if(!res||!Object.keys(info.s).length){$('#p-cos').innerHTML='<h2>Companies</h2><div class="card empty">No company data yet. It fills in after the first daily scan.</div>';return}
  const o={safe:0,unk:1,out:2},rows=Object.keys(info.s).filter(t=>!info.s[t].gone).map(t=>({t,x:info.s[t],sf:res.saf[t]||{status:'unk',checks:[]},d:res.dropFromHigh(t)})).sort((a,b)=>(o[a.sf.status]-o[b.sf.status])||((a.d??0)-(b.d??0)));
@@ -178,7 +189,7 @@ function renderRules(){
  '<div class="card"><h3>Generational (you decide)</h3>'+li(['Alert when a stock uses all '+c.maxSteps+' add-ons (about '+Math.round((1-(1-c.entryDrop/100)*Math.pow(1-c.step/100,c.maxSteps))*100)+'% below its high)','GitHub also opens an issue, which notifies you','Suggested buy: '+c.genCredits+' credits. Starting cash: '+money(c.startCash.gen),'All selling, in both portfolios, is your decision'])+'</div>';
 }
 function renderBackup(){
- $('#p-backup').innerHTML='<h2>Backup</h2><p class="lead">Your own decisions (Generational buys, passes and sells) are saved only in this browser on this phone. Copy them somewhere safe now and then, and paste them back if you switch phones or clear your browser.</p><div class="form"><div class="card"><textarea id="bk">'+esc(JSON.stringify({events,passed}))+'</textarea><div class="acts" style="margin-top:10px"><button id="bkCopy">Copy</button><button id="bkLoad">Restore from pasted text</button></div><p class="msg" id="bkMsg">'+events.length+' decisions saved.</p></div></div>';
+ $('#p-backup').innerHTML='<h2>Backup</h2><p class="lead">Your decisions (Generational buys, passes and sells) are kept on GitHub once you sync them, so every device and the daily scan see them. '+saved.events.length+' saved on GitHub, '+unsyncedN()+' waiting to sync on this phone. The copy below is an extra backup.</p><div class="form">'+syncBox()+'<div class="card"><textarea id="bk">'+esc(JSON.stringify({events,passed}))+'</textarea><div class="acts" style="margin-top:10px"><button id="bkCopy">Copy</button><button id="bkLoad">Restore from pasted text</button></div><p class="msg" id="bkMsg">'+events.length+' decisions saved.</p></div></div>';
 }
 function render(){renderTop();if(!res&&!err){const s=$('#p-'+tab);if(s)s.innerHTML='<div class="card empty">Loading…</div>';return}if(!res&&tab!=='alerts'){$('#p-'+tab).innerHTML='<div class="card empty">'+esc(err)+'</div>';return}({alerts:renderAlerts,mega:renderMega,gen:renderGen,cos:renderCos,rules:renderRules,backup:renderBackup})[tab]()}
 function show(t){tab=t;for(const b of document.querySelectorAll('#tabs button'))b.classList.toggle('on',b.dataset.t===t);for(const s of document.querySelectorAll('main section'))s.classList.toggle('hide',s.id!=='p-'+t);render()}

@@ -35,6 +35,8 @@ async function main() {
   const prices = read('data/prices.json', { dates: [], c: {} });
   const info = read('data/info.json', { updated: null, s: {} });
   const news = read('data/news.json', {});
+  const decided = read('data/events.json', { events: [], passed: {} });
+  const alerted = read('data/alerted.json', {});
   const sp = fs.readFileSync(path.join(ROOT, 'sp500.txt'), 'utf8').split('\n').filter(l => l && !l.startsWith('#')).join(' ').trim().split(/\s+/);
   const tickers = [...new Set(['SPY', ...sp, ...Object.keys(prices.c)])];
 
@@ -74,9 +76,9 @@ async function main() {
   for (const t in info.s) if (!sp.includes(t)) info.s[t].gone = true; else delete info.s[t].gone;
 
   // 3. Run the rules and alert on new Generational dips.
-  const res = E.run(prices, info, cfg, []);
+  const res = E.run(prices, info, cfg, decided.events || []);
   const todayBuys = res.P.mega.log.filter(l => l.day === day && l.type === 'buy').map(l => l.t);
-  const genToday = res.alerts.filter(a => a.day === day);
+  const genToday = res.alerts.filter(a => a.day === day && !alerted[a.t + ':' + a.day]);
   const from = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), to = new Date().toISOString().slice(0, 10);
   for (const t of [...new Set([...todayBuys, ...genToday.map(a => a.t)])]) {
     try {
@@ -99,7 +101,9 @@ async function main() {
         body: JSON.stringify({ title: 'Generational dip: ' + name + ' (' + a.t + ') down ' + (-a.drop).toFixed(1) + '%', body })
       });
       console.log('Alert issue for ' + a.t + ': HTTP ' + r.status);
+      if (r.ok) alerted[a.t + ':' + a.day] = true;
     }
   }
+  write('data/alerted.json', alerted);
 }
 main().catch(e => { console.error(e.message); process.exit(1); });
