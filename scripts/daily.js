@@ -88,7 +88,10 @@ async function main() {
 
   let day, tm, filled = null;
   if (MODE === 'live') {
-    if (!(await marketOpen())) { console.log('Market is closed. Nothing to do.'); return; }
+    const open = await marketOpen();
+    // Tell the workflow whether the market is open, so it knows whether to queue the next check.
+    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'market=' + (open ? 'open' : 'closed') + '\n');
+    if (!open) { console.log('Market is closed. Nothing to do.'); return; }
     day = nyDate(Date.now()); tm = nyTime(Date.now());
     if (!cfg.startDate) { console.log('Waiting for the first evening scan to set the start date.'); return; }
     const q = {};

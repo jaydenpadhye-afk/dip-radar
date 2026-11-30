@@ -6,7 +6,7 @@ Site: https://jaydenpadhye-afk.github.io/dip-radar/
 ## What runs by itself
 | Job | When | What it does |
 |---|---|---|
-| Market-hours scan | Every 15 min while the US market is open | Checks every stock's current price, lets Mega Dip buy during the day, opens an issue for each new Generational dip |
+| Market-hours scan | Every 15 min while the US market is open (each check queues the next one; GitHub's timer is the starter and backup) | Checks every stock's current price, lets Mega Dip buy during the day, opens an issue for each new Generational dip |
 | Daily dip scan | Weekdays 21:30 UTC, after the close (backup runs at 23:47 and 03:17 UTC) | Saves closing prices, refreshes safety numbers weekly, saves the dated safety verdict, checks news for ladders and holdings, runs the rules once more |
 | Save decisions | When you tap **Save to GitHub** on the site and create the issue | Saves your buys, passes and sells to `data/events.json`, then replies and closes the issue |
 | Update S&P 500 list | 25th of each month | Refreshes `sp500.txt` from Wikipedia |

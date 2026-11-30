@@ -1,5 +1,9 @@
 name: Market-hours scan
 
+# Checks prices about every 15 minutes while the US market is open.
+# GitHub's own timer (schedule below) often runs late or skips runs, so each check also queues
+# the next one itself ("Queue the next check"). The timer is kept as a starter and a backup:
+# whichever run comes first takes over, and only one "next check" ever waits at a time.
 on:
   schedule:
     # Every 15 minutes from 13:07 to 20:52 UTC, Monday to Friday. That covers the US market
@@ -11,16 +15,21 @@ on:
 permissions:
   contents: write   # save the checks
   issues: write     # open an alert issue for Generational dips
-
-concurrency:
-  group: scans      # one scan at a time; a late run waits instead of overlapping
-  cancel-in-progress: false
+  actions: write    # start the next check and the closing scan
 
 jobs:
   scan:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    concurrency:
+      group: scans      # one scan at a time (shared with the closing scan and the history download)
+      cancel-in-progress: false
+    outputs:
+      market: ${{ steps.check.outputs.market }}
+      started: ${{ steps.clock.outputs.started }}
     steps:
+      - id: clock
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           ref: main   # newest data, not the commit from when this run was queued
@@ -28,6 +37,7 @@ jobs:
         with:
           node-version: "20"
       - name: Check prices
+        id: check
         env:
           MODE: live
           FINNHUB_KEY: ${{ secrets.FINNHUB_KEY }}
@@ -46,3 +56,53 @@ jobs:
             sleep $((i * 7))
           done
           echo "Could not save after 5 tries"; exit 1
+
+  next:
+    # Runs even if the check failed, so one bad check never stops the day's checks.
+    needs: scan
+    if: always() && needs.scan.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    concurrency:
+      group: live-next          # a newer run replaces an older waiting one, so checks never double up
+      cancel-in-progress: true
+    steps:
+      - name: Queue the next check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MARKET: ${{ needs.scan.outputs.market }}
+          STARTED: ${{ needs.scan.outputs.started }}
+        run: |
+          now=$(date +%s)
+          started=${STARTED:-$now}
+          hm=$((10#$(TZ=America/New_York date +%H%M)))
+          wd=$(TZ=America/New_York date +%u)
+          dispatch() {
+            for i in 1 2 3; do
+              gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/$1/dispatches" -f ref=main && { echo "Started $1"; return 0; }
+              sleep 20
+            done
+            echo "Could not start $1"; return 1
+          }
+          if [ "$wd" -gt 5 ]; then echo "Weekend: no more checks."; exit 0; fi
+          # Closed after 12:55 (early-close days end at 13:00), or no answer after 16:00: the day is over.
+          # Start the closing scan about 25 minutes later (it skips itself if the close is already saved).
+          if { [ "$MARKET" = closed ] && [ "$hm" -ge 1255 ]; } || { [ "$MARKET" != open ] && [ "$hm" -ge 1600 ]; }; then
+            if [ "$hm" -ge 1900 ]; then echo "Late evening: the scheduled closing scan will handle today."; exit 0; fi
+            echo "The market has closed. Starting the closing scan in about 25 minutes."
+            sleep 1500
+            dispatch daily-scan.yml
+            exit $?
+          fi
+          if [ "$hm" -ge 1600 ]; then echo "After the close: no more checks today."; exit 0; fi
+          if [ "$hm" -lt 930 ]; then
+            target=$(TZ=America/New_York date -d "today 09:31" +%s)   # before the open: first check at 9:31
+          else
+            target=$((started + 900))                                  # 15 minutes after this check started
+          fi
+          wait=$((target - $(date +%s)))
+          [ "$wait" -lt 60 ] && wait=60
+          if [ "$wait" -gt 10800 ]; then echo "The next check is more than 3 hours away, so the timer will start it."; exit 0; fi
+          echo "Next check in about $((wait / 60)) minutes."
+          sleep "$wait"
+          dispatch live-scan.yml
