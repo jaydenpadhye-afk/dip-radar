@@ -23,7 +23,8 @@
    and open by ratio. A close that moved like an unconfirmed split (splitRatio) blocks every decision for that
    stock (buys and sells) while that move is inside the 5-day-high window, and a held stock keeps its last
    trusted price for the account value meanwhile. A split confirmed late (rec = the close it was recorded at,
-   after its day) keeps blocking the days before rec, so the replayed past does not change. */
+   after its day) keeps blocking the days before rec, so the replayed past does not change. A sale that fills at an
+   open that moved like an unconfirmed split is booked at that open divided by the split ratio (the pre-split price). */
 (function (root) {
   'use strict';
   const DEFAULT_RULES = Object.freeze({ trendDays: 200, dropDays: 5, dropMin: 5, rankDays: 5, slots: 10, maxNew: 3, exitGain: 5, maxDays: 20, minFill: 0.5, sellMargin: 0.97, buyMargin: 0.985 });
@@ -152,7 +153,7 @@
       let hold = false;
       for (const o of orders) if (o.type === 'sell') {
         if (!pos.has(o.t)) continue;
-        const ref = px(o.t);
+        const ref = px(o.t, true);
         if (ref == null) { if (keepUnpriced) { left.push(o); hold = true; } else { const e = { day, decided, type: 'skip', t: o.t, side: 'sell', why: 'No price at the open, so the sale waits for the next decision' }; log.push(e); filled.push(e); } continue; }
         filled.push(sellPos(o.t, ref, day, decided, o.kind, { held: o.held, why: o.why })); // why: the reason at the decision close; gain: what the sale made
       }
@@ -228,7 +229,13 @@
     if (started) {
       for (let j = s0; j < N && spy0 == null; j++) spy0 = SPY[j];
       for (let i = s0; i <= L; i++) {
-        if (i > s0 && pending.length) execute(pending, i, D[i], D[i - 1], t => O[t] && O[t][i] != null ? O[t][i] : (C[t] && C[t][i] != null ? C[t][i] : null), false);
+        if (i > s0 && pending.length) execute(pending, i, D[i], D[i - 1], (t, sell) => {
+          const v = O[t] && O[t][i] != null ? O[t][i] : (C[t] && C[t][i] != null ? C[t][i] : null);
+          // A sale at an open that moved like a split not (yet) confirmed: the shares are pre-split, so it is booked at
+          // the pre-split price. The proceeds are then the same whether or when the split is confirmed later.
+          const r = sell && v != null && guardOn ? splitRatio(prevClose(C[t], i), v) : null;
+          return r ? v / r : v;
+        }, false);
         pending = [];
         // A held stock with no close for GONE_DAYS trading days is sold at its last price.
         for (const [t, p] of [...pos]) if ((!C[t] || C[t][i] == null) && p.missing + 1 >= GONE_DAYS) sellPos(t, p.lastPrice, D[i], D[i], 'gone');

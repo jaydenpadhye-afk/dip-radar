@@ -70,6 +70,16 @@ async function splitConfirmed(t, ratio) {
   } catch (e) { return false; }
 }
 
+// The split ratio (as E.splitRatio returns it) nearest to the move from prev to now, if within 8% of it.
+function nearSplit(prev, now) {
+  if (!(prev > 0) || !(now > 0)) return null;
+  const r = now / prev;
+  if (r > 0.7 && r < 1.4) return null;
+  let best = null, bd = 0.08;
+  for (const n of [2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30, 40, 50, 1.5]) for (const x of [1 / n, n]) { const d = Math.abs(r / x - 1); if (d < bd) { best = x; bd = d; } }
+  return best;
+}
+
 // GitHub issue for the owner (the GitHub app sends a push because the body @mentions them).
 async function postIssue(owner, repo, title, body) {
   try {
@@ -103,9 +113,8 @@ async function liveScan(cfg, prices, status) {
   for (const s of tickers) {
     try {
       const q = await api('quote?symbol=' + encodeURIComponent(s));
-      if (!q || !q.t || nyDate(q.t * 1000) !== day) continue;
-      if (pos(q.c)) p[s] = r2(q.c);
-      if (pos(q.o)) o[s] = r2(q.o);
+      // A "no data" answer ({c:0,t:0}) or a quote from an earlier day gets nothing new, but still keeps what an earlier check got.
+      if (q && q.t && nyDate(q.t * 1000) === day) { if (pos(q.c)) p[s] = r2(q.c); if (pos(q.o)) o[s] = r2(q.o); }
     } catch (e) { console.log(s + ': ' + e.message); }
     if (same && p[s] == null && pos((old.p || {})[s])) p[s] = old.p[s];
     if (same && o[s] == null && pos((old.o || {})[s])) o[s] = old.o[s];
@@ -163,11 +172,14 @@ async function closeScan(cfg, prices, info, status, alerted, sp) {
     for (const t in prices.c) {
       const arr = prices.c[t];
       for (let j = Math.max(1, i - 4); j <= i; j++) {
-        const ratio = E.splitRatio(E.prevClose(arr, j), arr[j]);
+        // exact: a move the engine treats as split-like (it made no decision on it). Yahoo is also asked about a move
+        // within 8% of a split ratio (a split on a day the stock also moved), and stays the judge with its own ratio.
+        const pc = E.prevClose(arr, j), exact = E.splitRatio(pc, arr[j]), ratio = exact || nearSplit(pc, arr[j]);
         if (!ratio || (prices.splits[t] || []).some(x => x.day === prices.dates[j])) continue;
-        // rec: the close it was recorded at, when that is later than the split day (the engine keeps that past unchanged).
-        if (await splitConfirmed(t, ratio)) { (prices.splits[t] = prices.splits[t] || []).push(Object.assign({ day: prices.dates[j], ratio }, prices.dates[j] < day ? { rec: day } : {})); console.log('Stock split recorded for ' + t + ' on ' + prices.dates[j] + ': earlier prices x ' + ratio.toFixed(4)); }
-        else if (j === i) console.log('Possible split for ' + t + ' not confirmed; the rules make no decision on it today.');
+        // rec: the close it was recorded at, when that is later than the split day and the engine held off on those
+        // days (it keeps that past unchanged).
+        if (await splitConfirmed(t, ratio)) { (prices.splits[t] = prices.splits[t] || []).push(Object.assign({ day: prices.dates[j], ratio }, exact && prices.dates[j] < day ? { rec: day } : {})); console.log('Stock split recorded for ' + t + ' on ' + prices.dates[j] + ': earlier prices x ' + ratio.toFixed(4)); }
+        else if (j === i && exact) console.log('Possible split for ' + t + ' not confirmed; the rules make no decision on it today.');
       }
     }
     // Names for the alert and the site: only companies never looked up.
@@ -226,10 +238,12 @@ async function missedAlert(R, info, alerted, day, gh, owner, repo, site) {
   const k = R.curve.findIndex(x => x.day === day), prevDay = k > 0 ? R.curve[k - 1].day : null;
   if (!prevDay) return;
   const rec = alerted[prevDay];
-  if (rec && (rec.issue || rec.key === '')) return; // posted, or there were no orders then
+  // Posted already. A record with no issue (key '') was written by a run that found no orders at that time; fills that
+  // exist now come from orders a later run found but could not post, so they were never alerted.
+  if (rec && rec.issue) return;
   const fills = R.log.filter(e => e.decided === prevDay && e.day !== prevDay && (e.type === 'buy' || e.type === 'sell'));
   if (!fills.length) return;
-  const msg = N.buildMissed({ fills, owner, site, day: prevDay, fillDay: fills[0].day, credit: R.credit, startCash: R.startCash });
+  const msg = N.buildMissed({ fills, orders: R.last === day ? R.orders : [], owner, site, day: prevDay, fillDay: fills[0].day, credit: R.credit, startCash: R.startCash });
   if (!gh) { console.log('Missed alert (only printed):\n' + msg.title + '\n\n' + msg.body); return; }
   const r = await postIssue(owner, repo, msg.title, msg.body);
   console.log('Missed-alert issue "' + msg.title + '": HTTP ' + r.status + (r.number ? ' #' + r.number : ''));

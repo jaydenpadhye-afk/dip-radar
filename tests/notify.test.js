@@ -62,7 +62,7 @@ eq('no orders: no alert', N.buildAlert(Object.assign({ orders: [] }, base)), nul
 const u = N.buildUpdate(Object.assign({ orders: [sell1, buy2], previous: 'sell INTU, buy AMD 98' }, base));
 eq('update title', u.title, 'Updated orders for Tue, Dec 1: Sell all of INTU · Buy 97 credits of BRK.B');
 has('update: what to cancel', u.body, '**Cancel if you placed it**\n- Buy 98 credits of AMD');
-has('update: what is new', u.body, '**New: place now as a market order**\n- Buy 97 credits of BRK.B');
+has('update: what is new (same timing as the alert)', u.body, '**New: place after 3 PM PT today as a market order**\n- Buy 97 credits of BRK.B');
 has('update: what stays', u.body, '**No change (do not place again)**\n- Sell all of INTU');
 has('update: not placed yet, place the full list', u.body, 'If you have not placed the earlier list yet, just place the list at the bottom as market orders.');
 has('update mentions the owner', u.body, '@jaydenpadhye-afk');
@@ -72,7 +72,14 @@ eq('parseKey round trip', N.orderKey(N.parseKey('sell INTU, buy AMD 98')), 'sell
 const m = N.buildMissed(Object.assign({ fills: [{ type: 'buy', t: 'WST', credits: 100, amount: 1000, price: 251.234 }, { type: 'sell', t: 'KO', amount: 951, price: 60 }] }, base));
 eq('missed alert title', m.title, 'Missed alert: Sell all of KO · Buy 100 credits of WST');
 has('missed alert body', m.body, '- Buy 100 credits of WST: bought for about $1,000 practice at $251.23.');
-has('missed alert: what to do', m.body, 'To keep your account the same as the tracker, place them now as market orders too');
+has('missed alert: what to do (same timing as the alert)', m.body, 'To keep your account the same as the tracker, place them after 3 PM PT today as market orders too');
+eq('missed alert: no "place now"', /place (them )?now/.test(m.body + u.body), false);
+// A missed buy of a stock that tonight's orders sell at the same open: skip both, place only the rest.
+const m2 = N.buildMissed(Object.assign({ fills: [{ type: 'buy', t: 'ALL', credits: 100, amount: 1000, price: 200 }, { type: 'buy', t: 'WST', credits: 100, amount: 1000, price: 250 }], orders: [{ type: 'sell', t: 'ALL' }, buy1] }, base));
+has('missed alert: conflicting buy is skipped', m2.body, 'Skip "Buy 100 credits of ALL": the tracker sells ALL at that same next open, so also skip "Sell all of ALL" in tonight\'s alert.');
+has('missed alert: only the rest is placed', m2.body, 'place these after 3 PM PT today as market orders too (they fill at the next 6:30 AM PT open): Buy 100 credits of WST.');
+const m3 = N.buildMissed(Object.assign({ fills: [{ type: 'buy', t: 'ALL', credits: 100, amount: 1000, price: 200 }], orders: [{ type: 'sell', t: 'ALL' }] }, base));
+eq('missed alert: every buy skipped, nothing to place', [m3.body.includes('To keep your account'), m3.body.includes('Skip "Buy 100 credits of ALL"')], [false, true]);
 const u0 = N.buildUpdate(Object.assign({ orders: [], previous: 'buy AMD 98' }, base));
 eq('update to no orders: title', u0.title, 'Updated orders for Tue, Dec 1: no orders');
 has('update to no orders: cancel', u0.body, 'There are no orders now.\n\n**Cancel if you placed it**\n- Buy 98 credits of AMD');

@@ -224,7 +224,7 @@ textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:
   <section id="p-watch" role="tabpanel" aria-labelledby="tab-watch" class="hide"></section>
   <section id="p-more" role="tabpanel" aria-labelledby="tab-more" class="hide"></section>
 </main>
-<script src="engine.js?v=2026-11-30b"></script>
+<script src="engine.js?v=2026-11-30c"></script>
 <script>
 (function () {
 'use strict';
@@ -420,8 +420,9 @@ function staleNotes() {
     }
   }
   var sc = D.status && D.status.close;
-  if (isObj(sc) && ls && sc.day === ls && fin(sc.filled) && sc.filled < 0.9) out.push({ text: 'Some closing prices for ' + wday(ls) + ' are missing (' + Math.floor(sc.filled * 100) + '% in). A backup check runs later.' });
-  if (isObj(sc) && ls && sc.day === ls && sc.alert === 'failed') out.push({ text: 'The GitHub alert for the ' + wday(ls) + ' orders could not be sent. The Today tab is up to date. A backup check tries again later.' });
+  var done = backupsDone(sc);
+  if (isObj(sc) && ls && sc.day === ls && fin(sc.filled) && sc.filled < 0.9) out.push({ text: 'Some closing prices for ' + wday(ls) + ' are missing (' + Math.floor(sc.filled * 100) + '% in).' + (done ? '' : ' A backup check runs later.') });
+  if (isObj(sc) && ls && sc.day === ls && sc.alert === 'failed') out.push({ text: 'The GitHub alert for the ' + wday(ls) + ' orders could not be sent.' + (!done ? ' The Today tab is up to date. A backup check tries again later.' : openPassed() ? '' : ' No more tries before the open. Place the orders from the Today tab.') });
   return out;
 }
 function renderChrome() {
@@ -518,23 +519,33 @@ function renderToday() {
 // True when the open the current orders were meant for has already happened (and no live prices show the fills).
 // The closing prices behind the orders are not complete yet ('waiting': no alert yet), or the orders changed after
 // the alert and an update follows ('update'). From status.json, written by the closing scan.
-function alertState() {
+// Once the evening's last backup run is over (it ran after 02:30 UTC, or it is already the next day in PT), no alert
+// or update comes before the open: alertState() is then '' and alertState(true) says why no alert came.
+function alertState(late) {
   var R = D.res, sc = D.status && D.status.close;
   if (!R || !R.last || !isObj(sc) || sc.day !== R.last) return '';
+  if (!!late !== backupsDone(sc)) return '';
   if (sc.alert === 'waiting' || (sc.alert == null && fin(sc.filled) && sc.filled < 0.9)) return 'waiting';
-  return sc.alert === 'update waiting' ? 'update' : '';
+  return sc.alert === 'update waiting' ? 'update' : sc.alert === 'failed' && late ? 'failed' : '';
+}
+function backupsDone(sc) {
+  if (!isObj(sc) || typeof sc.day !== 'string') return false;
+  var c = sc.checked ? Date.parse(sc.checked) : NaN;
+  return (fin(c) && c >= Date.parse(sc.day + 'T12:00:00Z') + 14.5 * 3600e3) || ptToday() > sc.day;
 }
 function openPassed() { var R = D.res, ny = nyNow(), fill = R && R.last ? nextOpen(R.last) : null; return !!fill && (fill < ny.day || (fill === ny.day && ny.mins >= 570)); }
 function ordersHtml() {
-  var R = D.res, O = R.orders || [], fill = nextOpen(R.last), ptd = ptToday(), past = openPassed(), st = past ? '' : alertState();
+  var R = D.res, O = R.orders || [], fill = nextOpen(R.last), ptd = ptToday(), past = openPassed(), st = past ? '' : alertState(), late = past ? '' : alertState(true);
   var h = '<h3 class="sh">' + (past ? 'Orders for the open on ' + esc(wday(fill)) : 'Orders for the next open') + '</h3>';
   if (!O.length) return h + '<div class="card"><p class="strong">' + (st === 'waiting' ? 'No orders so far.' : R.last === ptd ? 'No orders tonight. Nothing to do.' : 'No orders for ' + esc(wday(fill)) + '. Nothing to do.') + '</p>' +
     '<p class="calm">' + (st === 'waiting' ? 'Some closing prices are still missing, so this may change. A backup check runs later.' : 'Next check after the ' + closePT(fill) + ' close on ' + esc(wday(fill)) + '.') + '</p></div>';
   var how = past ? 'The open on ' + wday(fill) + ' has passed, but its opening prices have not come in yet, so these are not marked as filled.'
     : st === 'waiting' ? 'Some closing prices are still missing, so these orders may change. Wait for the GitHub alert before placing them.'
     : st === 'update' ? 'These orders changed after the GitHub alert, and more closing prices may still come in. Wait for the “Updated orders” alert before changing anything.'
-    : fill === ptd ? 'Place now as market orders. They fill at the ' + OPEN_PT + ' open today.'
-    : 'Place after 3 PM PT as market orders. They fill at the ' + OPEN_PT + ' open on ' + wday(fill) + '.';
+    : (late === 'update' ? 'These orders changed after the GitHub alert, and no “Updated orders” alert came. If you placed the alert\'s orders, change them to match this list. '
+      : late ? 'No GitHub alert came for these orders, and no more checks run before the open. Place them from this list. ' : '') +
+      (fill === ptd ? 'Place now as market orders. They fill at the ' + OPEN_PT + ' open today.'
+      : 'Place after 3 PM PT as market orders. They fill at the ' + OPEN_PT + ' open on ' + wday(fill) + '.');
   h += '<div class="card orders"><p class="lead">' + esc(how) + '</p><ul class="olist">' + O.map(orderLi).join('') + '</ul>' +
     '<div class="btns"><button class="btn primary" data-act="copy">Copy list</button></div><p class="okmsg" id="copymsg" aria-live="polite">' + esc(ui.copyMsg) + '</p>' +
     '<textarea id="copytext" class="hide" readonly aria-label="Order list"></textarea>' +

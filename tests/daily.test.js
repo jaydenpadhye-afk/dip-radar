@@ -176,6 +176,12 @@ async function main() {
   r = await run(dir, { MODE: 'live', NOW_MS: String(Date.parse('2026-12-01T15:30:00Z')) });
   const lv2 = readJ(dir, 'data/live.json');
   eq('live: a failed quote keeps today\'s earlier open and price', [lv2.tm, lv2.o.BBB, lv2.p.BBB, lv2.p.AAA], ['10:30', 93.5, 94, 96]);
+  // ---- Finnhub's "no data" answer (HTTP 200 {c:0,o:0,t:0}) or a quote dated an earlier day also keeps them
+  S.fail = new Set(); S.quotes.BBB = { c: 0, o: 0, t: 0 }; S.quotes.AAA = { c: 93, o: 92, t: tsOf('2026-11-30', '21:00') };
+  r = await run(dir, { MODE: 'live', NOW_MS: String(Date.parse('2026-12-01T15:45:00Z')) });
+  const lv3 = readJ(dir, 'data/live.json');
+  eq('live: a "no data" or stale quote keeps today\'s earlier open and price', [lv3.tm, lv3.o.BBB, lv3.p.BBB, lv3.o.AAA, lv3.p.AAA], ['10:45', 93.5, 94, 94.5, 96]);
+  eq('live: so the engine still shows both as filled', E.run(readJ(dir, 'data/prices.json'), readJ(dir, 'config.json'), lv3).filledToday.map(x => x.type + ' ' + x.t), ['buy BBB', 'buy AAA']);
   S.fail = new Set();
   S.open = false;
   const before = fs.readFileSync(path.join(dir, 'data/live.json'), 'utf8');
@@ -202,6 +208,14 @@ async function main() {
   eq('missed alert body', /did not go out, but the practice tracker filled these orders/.test(S.issues[0] && S.issues[0].body), true);
   r = await run(dir, { NOW_MS: String(Date.parse('2026-12-01T23:47:00Z')) });
   eq('missed alert: sent once', S.issues.length, 1);
+  // ---- an early run that evening found no orders yet (key ''), the later runs found orders but could not post them
+  dir = makeRepo('missed-empty');
+  closeQuotes(); S.issues = [];
+  r = await run(dir, { NOW_MS: String(Date.parse('2026-11-30T21:30:00Z')) });
+  fs.writeFileSync(path.join(dir, 'data/alerted.json'), JSON.stringify({ '2026-11-30': { key: '', issue: null, at: '2026-11-30T21:25:00Z' } })); S.issues = [];
+  S.quotes = { SPY: { c: 602, o: 601, t: t2 }, AAA: { c: 95, o: 94.5, t: t2 }, BBB: { c: 94, o: 93.5, t: t2 }, CCC: { c: 100.3, o: 100, t: t2 }, DDD: { c: 100.2, o: 100, t: t2 }, EEE: { c: 100, o: 100, t: t2 }, FFF: { c: 50.1, o: 50, t: t2 } };
+  r = await run(dir, { NOW_MS: String(Date.parse('2026-12-01T21:30:00Z')) });
+  eq('missed alert after an early no-orders record', S.issues.map(x => x.title), ['Missed alert: Buy 100 credits of BBB · Buy 100 credits of AAA']);
 
   // ============================================================ a split Yahoo confirms a day late keeps the day it was recorded
   dir = makeRepo('latesplit');
@@ -213,6 +227,12 @@ async function main() {
   S.splits = yh;
   r = await run(dir, { NOW_MS: String(Date.parse('2026-12-01T21:30:00Z')) });
   eq('split confirmed the next evening: recorded with rec', readJ(dir, 'data/prices.json').splits, { FFF: [{ day: '2026-11-30', ratio: 0.5, rec: '2026-12-01' }] });
+
+  // ============================================================ a split on a day the stock also moved (outside the engine's 1.5%)
+  dir = makeRepo('widesplit');
+  closeQuotes(); S.issues = []; S.quotes.FFF = { c: 49, o: 49.5, t: S.quotes.SPY.t };
+  r = await run(dir, { NOW_MS: String(Date.parse('2026-11-30T21:30:00Z')) });
+  eq('split with a -2% day: Yahoo is asked and it is recorded', [E.splitRatio(100, 49), readJ(dir, 'data/prices.json').splits], [null, { FFF: [{ day: '2026-11-30', ratio: 0.5 }] }]);
 
   // ============================================================ prices between 90% and 95%: alert, then at most one update
   dir = makeRepo('partial');

@@ -179,6 +179,21 @@ const flat = (n, v) => Array(n).fill(v);
   eq('without rec (old records) the split day decides as if confirmed', E.run(p2, cfgAt(p2, W), null).log.some(l => l.decided === p.dates[W + 3] && l.type === 'sell'), true);
 }
 
+// ---------------------------------------------------------------- a sale that fills at the open of a split day
+{
+  // A is bought at 95; its 100.5 close is a bounce sell; the next day is a 2-for-1 split (open 50.4), not confirmed
+  // that evening. The sale is booked at the pre-split price, the same as once the split is confirmed (late or not).
+  const sells = R => R.log.filter(l => l.type === 'sell').map(l => [l.day, Math.round(l.amount * 100) / 100]);
+  const p = mk({ A: stock([94, 95, 100.5, 50.4, 50.5]) });
+  const R0 = E.run(p, cfgAt(p, W), null);
+  eq('split-day sale, unconfirmed: booked at the pre-split price', sells(R0), [[p.dates[W + 3], Math.round(1000 / 95 * 100.8 * 100) / 100]]);
+  const late = JSON.parse(JSON.stringify(p)); late.splits = { A: [{ day: p.dates[W + 3], ratio: 0.5, rec: p.dates[W + 4] }] };
+  const same = JSON.parse(JSON.stringify(p)); same.splits = { A: [{ day: p.dates[W + 3], ratio: 0.5 }] };
+  eq('split-day sale: the same amount once the split is confirmed (late or the same evening)', [sells(E.run(late, cfgAt(p, W), null)), sells(E.run(same, cfgAt(p, W), null))], [sells(R0), sells(R0)]);
+  const rv = mk({ A: stock([94, 95, 100.5, 1005, 1006]) });
+  eq('split-day sale, 1-for-10 reverse split: no +958% sale', E.run(rv, cfgAt(rv, W), null).log.filter(l => l.type === 'sell').map(l => Math.round(l.gain)), [6]);
+}
+
 // ---------------------------------------------------------------- look before the start
 {
   const p = mk({ A: stock([94]) });

@@ -135,7 +135,7 @@ function buildUpdate(a) {
     (orders.length ? ' If you have not placed the earlier list yet, just place the list at the bottom as market orders. If you already did:' : ' There are no orders now.');
   const parts = [
     cancel.length ? '**Cancel if you placed it**\n' + bullets(cancel) : null,
-    added.length ? '**New: place now as a market order**\n' + bullets(added) : null,
+    added.length ? '**New: place after 3 PM PT today as a market order**\n' + bullets(added) : null,
     same.length ? '**No change (do not place again)**\n' + bullets(same) : null
   ];
   const body = [intro].concat(parts, [incompleteNote(a), orders.length ? '**Full new list**\n\n' + sections(orders, a.info) : null, footer(a)]).filter(Boolean).join('\n\n');
@@ -143,17 +143,23 @@ function buildUpdate(a) {
 }
 
 /* Orders that the tracker filled although their alert never went out (every run that evening failed to post).
-   a = { fills: [log entries: { type, t, credits, amount, price }], owner, site, day (decision day), fillDay, credit, startCash } */
+   a = { fills: [log entries: { type, t, credits, amount, price }], orders: tonight's orders (posted right after this),
+         owner, site, day (decision day), fillDay, credit, startCash }
+   A missed buy of a stock that tonight's orders sell is not placed: the tracker sells it at the same open. */
 function buildMissed(a) {
   const f = sorted(a.fills || []);
   if (!f.length) return null;
   const lines = f.map(e => '- ' + orderLine(e) + ': ' + (e.type === 'sell' ? 'sold for about ' : 'bought for about ') + money(e.amount) + ' practice at $' + (Math.round(e.price * 100) / 100).toFixed(2) + '.');
+  const sellsNow = new Set(sorted(a.orders).filter(o => o.type === 'sell').map(o => o.t));
+  const skip = f.filter(e => e.type === 'buy' && sellsNow.has(e.t)), place = f.filter(e => !skip.includes(e));
   const body = [
     (a.owner ? '@' + a.owner + ' ' : '') + 'The alert for the open on ' + dayLabel(a.fillDay) + ' did not go out, but the practice tracker filled these orders at that open:',
     lines.join('\n'),
-    'To keep your account the same as the tracker, place them now as market orders too (they fill at the next ' + openPT(a.fillDay) + ' open). If you skip a buy, ignore the later "Sell all" order for that stock.',
+    place.length ? 'To keep your account the same as the tracker, place ' + (skip.length ? 'these' : 'them') + ' after 3 PM PT today as market orders too (they fill at the next ' + openPT(a.fillDay) + ' open)' +
+      (skip.length ? ': ' + place.map(orderLine).join(', ') : '') + '. If you skip a buy, ignore the later "Sell all" order for that stock.' : null,
+    skip.length ? skip.map(e => 'Skip "' + orderLine(e) + '": the tracker sells ' + e.t + ' at that same next open, so also skip "Sell all of ' + e.t + '" in tonight\'s alert.').join('\n') : null,
     footer(a)
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
   return { title: 'Missed alert: ' + title(f, TITLE_MAX - 14), body };
 }
 
