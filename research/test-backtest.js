@@ -1,12 +1,12 @@
 /* Checks for research/backtest.js. Run: node research/test-backtest.js
    Proves: no look-ahead, fills at the next open (or next close), costs are charged, cash never goes negative,
    a synthetic series gives the hand-computed result, SPY buy-and-hold matches SPY's own adjusted return,
-   and the reference strategy current.js makes the same trades as the live engine.js on the same closes. */
+   and the reference strategy current.js makes the same trades as the old live engine (legacy-engine.js) on the same closes. */
 'use strict';
 const assert = require('assert');
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 const bt = require('./backtest');
-const engine = require('../engine.js');
+const engine = require('./legacy-engine.js'); // the old Mega Dip engine, frozen (the live engine.js is Pullback Bounce)
 
 let pass = 0, fail = 0;
 function test(name, fn) {
@@ -260,7 +260,7 @@ test('current.js makes the same trades as engine.js on the same closes (sameclos
   const i0 = idx('2018-03-01'), iE = idx('2020-12-31');
   const uni = data.members.filter(t => { const c = data.sym[t].c; for (let i = 0; i <= iE + 1; i++) if (c[i] !== c[i]) return false; return true; });
   assert.ok(uni.length > 400, 'universe ' + uni.length);
-  const cfg = Object.assign({}, JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.json'), 'utf8')), { startDate: D[i0], startCash: { mega: 10000, gen: 0 }, credit: 10, sell: { gain: 15 } });
+  const cfg = Object.assign({}, JSON.parse(fs.readFileSync(path.join(__dirname, 'legacy-config.json'), 'utf8')), { startDate: D[i0], startCash: { mega: 10000, gen: 0 }, credit: 10, sell: { gain: 15 } });
   const c = { SPY: Array.from(data.sym.SPY.c.subarray(0, iE + 1)) };
   for (const t of uni) c[t] = Array.from(data.sym[t].c.subarray(0, iE + 1));
   const er = engine.run({ dates: D.slice(0, iE + 1), c }, { s: data.infoRaw }, cfg, [], {}, {});

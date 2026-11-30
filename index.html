@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dip Radar</title>
-<meta name="description" content="Practice-money tracker for S&amp;P 500 dips. No real shares are bought or sold.">
+<meta name="description" content="Practice-money tracker for the Pullback Bounce rules on S&amp;P 500 stocks. No real trades are placed.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f3f4f6">
 <link rel="icon" href="data:,">
@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-/* Dip Radar: calm and plain. One column, phone first. Red only for alerts, losses and destructive confirms. */
+/* Dip Radar: calm and plain. One column, phone first. Red only for alerts and losses. */
 :root{
   --bg:#f3f4f6;--card:#ffffff;--soft:#eceef1;--ink:#121518;--mut:#555d65;--line:#dcdfe3;
   --red:#b42318;--redbg:#fdecea;--onred:#ffffff;
@@ -38,7 +38,6 @@
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:hidden;-webkit-tap-highlight-color:transparent}
-body.noscroll{overflow:hidden}
 p{margin:0}
 a{color:inherit}
 button,input,textarea{font:inherit;color:inherit}
@@ -61,13 +60,10 @@ button,input,textarea{font:inherit;color:inherit}
 .tab{flex:1 1 0;min-width:0;min-height:48px;border:0;background:none;color:var(--mut);font-weight:600;font-size:15px;line-height:1.2;display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;padding:0 2px;white-space:nowrap}
 .tab[aria-selected="true"]{color:var(--ink);box-shadow:inset 0 -3px 0 var(--ink)}
 .badge{background:var(--red);color:var(--onred);font-size:12px;font-weight:700;min-width:20px;height:20px;border-radius:10px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--red);display:inline-block}
 
-main.wrap{padding:16px 16px calc(110px + env(safe-area-inset-bottom))}
-.title{font-size:24px;line-height:1.25;font-weight:700;margin:0 0 12px;letter-spacing:-.01em}
+main.wrap{padding:16px 16px calc(60px + env(safe-area-inset-bottom))}
+.title{font-size:24px;line-height:1.25;font-weight:700;margin:0 0 6px;letter-spacing:-.01em}
 .sh{font-size:18px;line-height:1.3;font-weight:600;margin:28px 0 10px}
-.sh:first-child{margin-top:4px}
-.title + .sh,.title + .card,.title + .seg{margin-top:12px}
 .small{font-size:14px;color:var(--mut)}
 .tiny{font-size:12px;color:var(--mut)}
 .stack{display:grid;gap:12px}
@@ -80,16 +76,19 @@ main.wrap{padding:16px 16px calc(110px + env(safe-area-inset-bottom))}
 .strong{font-weight:600}
 .num{font-variant-numeric:tabular-nums}
 .nm{overflow-wrap:anywhere}
+.nw{white-space:nowrap}
+.empty{color:var(--mut)}
 
 /* Buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;font-size:16px;line-height:1.2;cursor:pointer;text-decoration:none;text-align:center}
 .btn.primary{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
-.btn.danger{background:var(--red);color:var(--onred);border-color:var(--red)}
 .btn.block{width:100%}
 .btn.sm{font-size:15px;padding:0 14px}
-.btn:disabled{opacity:.45;cursor:default}
 .btns{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.linkbtn{background:none;border:0;padding:0 4px;min-height:44px;display:inline-flex;align-items:center;font-weight:600;text-decoration:underline;cursor:pointer;color:var(--ink)}
+.okmsg{font-size:14px;font-weight:600}
+.okmsg:empty{display:none}
+.err{color:var(--red);font-size:14px;font-weight:600}
+.err:empty{display:none}
 
 /* Details/summary */
 summary{list-style:none;cursor:pointer}
@@ -97,82 +96,38 @@ summary::-webkit-details-marker{display:none}
 .chev{flex:none;width:10px;height:10px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg);margin:0 4px 4px 8px}
 details[open] > summary .chev{transform:rotate(-135deg);margin-bottom:-4px}
 
-/* Sync bar */
-.syncbar{margin-top:12px}
-.syncbar .card{margin-bottom:4px}
-.syncbar .card{border-color:var(--ink)}
-.syncbar .card{padding:12px 16px}
-.syncbar .card > * + *{margin-top:8px}
-.syncbar .msg{font-weight:600}
-.howtext p{font-size:14px;color:var(--mut)}
-.howtext p + p{margin-top:4px}
-.howtext[hidden]{display:none}
+/* Today */
+.valline{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:15px;color:var(--mut);font-variant-numeric:tabular-nums}
+.valline > span{white-space:nowrap}
+.valline b{color:var(--ink);font-weight:600}
+.orders{border:2px solid var(--ink)}
+.lead{font-weight:600}
+.olist{list-style:none;padding:0;margin:0;border-top:1px solid var(--line)}
+.olist li{padding:10px 0;border-bottom:1px solid var(--line)}
+.olist li:last-child{border-bottom:0;padding-bottom:0}
+.oline{font-size:19px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.why{font-size:14px;color:var(--mut);margin-top:2px}
+.you{font-size:14px;font-weight:600;color:var(--ink);white-space:nowrap}
 
-/* Today: decision cards */
-.alert{border-color:var(--red);border-width:2px}
-.al-name{font-size:18px;font-weight:600;line-height:1.3}
-.tk{font-weight:600;color:var(--mut);font-size:14px;margin-left:2px;white-space:nowrap}
-.bigdrop{font-size:24px;font-weight:700;line-height:1.2;color:var(--red)}
-.subh{font-size:14px;font-weight:600;color:var(--mut);margin-top:14px!important}
-.links{list-style:none;padding:0;margin:6px 0 0;border-top:1px solid var(--line)}
-.links li{border-bottom:1px solid var(--line)}
-.links a,.links .nolink{display:flex;flex-direction:column;justify-content:center;min-height:44px;padding:8px 0;text-decoration:none}
-.links a .hl{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
-.links .meta{font-size:14px;color:var(--mut)}
-.guide{font-size:14px;color:var(--mut);background:var(--soft);border-radius:10px;padding:10px 12px}
-.pause{background:var(--amberbg);color:var(--amber);border:1px solid var(--amberline);border-radius:10px;padding:10px 12px;font-size:14px}
-.pause a{font-weight:600;display:inline-flex;min-height:44px;min-width:44px;align-items:center}
-.amt label{font-weight:600;display:block;margin-bottom:6px}
-.stepper{display:flex;align-items:stretch;gap:8px}
-.stepper .btn{width:52px;padding:0;font-size:22px;font-weight:600}
-.money-in{flex:1;display:flex;align-items:center;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:0 12px;min-height:46px}
-.money-in span{color:var(--mut);font-weight:600}
-.money-in input{border:0;background:transparent;width:100%;min-width:0;min-height:44px;font-size:18px;font-weight:600;padding:8px 4px;outline:none;font-variant-numeric:tabular-nums}
-.money-in:focus-within{outline:3px solid var(--focus);outline-offset:2px}
-.err{color:var(--red);font-size:14px;font-weight:600}
-.err:empty{display:none}
-.alert .btns{flex-direction:column;align-items:stretch}
-
-/* Tiles */
-.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.tile{display:block;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;min-height:44px;cursor:pointer;box-shadow:var(--shadow);min-width:0}
-.tile .lbl{display:block;font-size:14px;color:var(--mut);font-weight:500}
-.tile .val{display:block;font-size:20px;font-weight:700;line-height:1.3;margin-top:2px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.tile .chg{display:block;font-size:14px;margin-top:2px;font-variant-numeric:tabular-nums}
-
-/* Rows (activity, auto buys) */
+/* Rows (history, fills, watch) */
 .rows{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .rows > * + *{border-top:1px solid var(--line)}
-.row > summary,.rowx{display:flex;align-items:center;gap:6px;min-height:48px;padding:10px 12px}
-.row .line{flex:1;min-width:0;font-size:15px}
-.line.two .lw{display:block;color:var(--mut);font-size:14px}
-.line.two .sep{display:none}
-.rows summary:focus-visible,.rows a:focus-visible,.rows button:focus-visible{outline-offset:-3px}
+.rowx{display:flex;align-items:center;gap:6px;min-height:48px;padding:10px 14px;font-size:15px}
+.rowx .line{flex:1;min-width:0}
+.rows summary:focus-visible{outline-offset:-3px}
 .row-body{padding:0 14px 14px;font-size:15px}
 .row-body > * + *{margin-top:8px}
 .dayh{font-size:14px;font-weight:600;color:var(--mut);padding:10px 14px 6px;background:var(--soft)}
-.rowx{font-size:15px}
+.more-btn{margin-top:12px}
 
-/* Big drops */
-.blk > summary{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:12px 14px;font-weight:600;font-size:18px}
-.blk[open] > summary{border-bottom:1px solid var(--line)}
-.blk .inner{padding:12px 14px 16px}
-.blk .inner > * + *{margin-top:10px}
-.grp{border-top:1px solid var(--line);padding-top:12px;margin-top:14px!important}
-.grp:first-of-type{border-top:0;padding-top:0}
-.grp h4{margin:0;font-size:16px;font-weight:600}
-.grp .links{margin-top:6px}
-.cols{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:6px}
-.cols button{display:flex;justify-content:space-between;gap:8px;min-height:44px;align-items:center;background:none;border:0;border-bottom:1px solid var(--line);padding:0 2px;cursor:pointer;text-align:left;font-size:15px;min-width:0}
-.cols button b{font-weight:600}
+/* Tiles */
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:var(--shadow);min-width:0}
+.tile.wide{grid-column:1 / -1}
+.tile .lbl{display:block;font-size:14px;color:var(--mut);font-weight:500}
+.tile .val{display:block;font-size:20px;font-weight:700;line-height:1.3;margin-top:2px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 
-/* Portfolios */
-.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--soft);border-radius:12px;padding:4px;gap:4px}
-.seg button{min-height:44px;border:0;border-radius:9px;background:none;font-weight:600;font-size:16px;color:var(--mut);cursor:pointer}
-.seg button[aria-pressed="true"]{background:var(--segon);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.seg3{grid-template-columns:1.45fr 1fr 1fr}
-.seg3 button{font-size:15px;white-space:nowrap;padding:0 10px}
-.explain{margin-top:10px;color:var(--mut);font-size:14px}
+/* Portfolio */
 .sum .lbl{font-size:14px;color:var(--mut)}
 .sum .bigval{font-size:30px;font-weight:700;line-height:1.2;margin-top:2px!important;font-variant-numeric:tabular-nums}
 .hold .l1{display:flex;align-items:baseline;gap:8px;min-width:0}
@@ -180,42 +135,36 @@ details[open] > summary .chev{transform:rotate(-135deg);margin-bottom:-4px}
 .hold .l1 .n{flex:1;min-width:0;color:var(--mut);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hold .l1 .v{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 .hold .l2{font-size:15px;margin-top:4px!important}
-.hold .foot{display:flex;align-items:flex-end;gap:12px;margin-top:6px!important}
-.hold .l3{flex:1;min-width:0;font-size:14px;color:var(--mut)}
-.hold .foot .btn{flex:none}
-.hold .foot .l2{flex:1;min-width:0;margin-top:0!important}
-.hold .foot.c{align-items:center}
-.nw{white-space:nowrap}
-h3.inl{display:inline;font-size:inherit;font-weight:inherit;margin:0;line-height:inherit}
-.empty{color:var(--mut)}
+.hold .l3{font-size:14px;color:var(--mut);margin-top:4px!important}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px}
+.legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.chart{display:block;width:100%;height:auto;touch-action:pan-y;overflow:visible}
+.chart text{fill:var(--mut);font-size:12px;font-family:inherit}
+.chart .grid{stroke:var(--line);stroke-width:1}
+.chart .zero{stroke:var(--mut);stroke-width:1;stroke-dasharray:2 3}
+.chart .me{stroke:var(--ink);stroke-width:2;fill:none;stroke-linejoin:round;stroke-linecap:round}
+.chart .spy{stroke:var(--mut);stroke-width:2;fill:none;stroke-dasharray:5 4;stroke-linejoin:round}
+.chart .xh{stroke:var(--mut);stroke-width:1}
+.chart .dot{stroke:var(--card);stroke-width:2}
+.read{font-size:14px;color:var(--mut);font-variant-numeric:tabular-nums;min-height:21px}
 
-/* Companies */
-.cosearch{position:sticky;top:calc(env(safe-area-inset-top) + 49px);z-index:5;background:var(--bg);padding:8px 0}
-.cosearch input{width:100%;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:10px 14px;font-size:16px}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
-.chip{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--line);background:var(--card);font-weight:500;font-size:15px;cursor:pointer;white-space:nowrap}
-.chip[aria-pressed="true"]{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
-.chip .c{font-weight:600;margin-left:2px}
+/* Watch */
 .co > summary{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 14px}
 .co .l{flex:1;min-width:0}
 .co .l1{display:flex;gap:6px;align-items:baseline;min-width:0}
 .co .l1 b{font-weight:700;flex:none}
 .co .l1 .n{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.co .ind{font-size:14px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.co .ind{font-size:14px;color:var(--mut)}
 .co .r{text-align:right;flex:none}
 .co .d{font-weight:600;font-size:15px;font-variant-numeric:tabular-nums}
-.co .s{font-size:14px;color:var(--mut);display:flex;align-items:center;gap:5px;justify-content:flex-end;white-space:nowrap}
-.sd{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
-.sd.safe{background:var(--green)}
-.sd.out{border:2px solid var(--mut)}
-.sd.unk{border:2px dashed var(--mut)}
-.sd.paused{background:var(--amber)}
-.checks{list-style:none;padding:0;margin:0}
-.checks li{display:flex;gap:10px;padding:5px 0;font-size:15px}
-.checks .m{flex:none;width:18px;font-weight:700;text-align:center}
-.checks .ok{color:var(--green)}
-.checks .no,.checks .q{color:var(--mut)}
-.more-btn{margin-top:12px}
+.co .s{font-size:13px;color:var(--mut);white-space:nowrap}
+.wsearch input,.money-in{width:100%;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.wsearch input{padding:10px 14px;font-size:16px}
+.wsearch{margin:4px 0 10px}
+.facts{list-style:none;padding:0;margin:0}
+.facts li{padding:6px 0;border-bottom:1px solid var(--line);font-size:15px}
+.facts li:last-child{border-bottom:0}
+.sig{display:inline-block;font-size:13px;font-weight:700;border-radius:8px;padding:2px 8px;background:var(--soft)}
 
 /* More */
 .sec{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
@@ -225,42 +174,23 @@ h3.inl{display:inline;font-size:inherit;font-weight:inherit;margin:0;line-height
 .sec > summary .st span{display:block;font-size:14px;color:var(--mut)}
 .sec .inner{padding:0 16px 16px}
 .sec .inner > * + *{margin-top:12px}
-.rule{background:var(--soft);border-radius:12px}
-.rule > summary{display:flex;align-items:center;gap:8px;min-height:52px;padding:10px 14px}
-.st b,.st span{display:block}
-.rule > summary .st{flex:1;min-width:0}
-.rule > summary .st b{font-size:16px;font-weight:600}
-.rule > summary .st span{font-size:14px;color:var(--mut)}
-.rule ul{margin:0;padding:0 14px 14px 32px}
-.rule li{margin:6px 0;font-size:15px}
-textarea{width:100%;min-height:140px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:10px 12px;font-size:14px;font-family:ui-monospace,Menlo,monospace;resize:vertical}
-#rstext,#bktext{font-size:16px}
-.okmsg{font-size:14px;font-weight:600}
-.okmsg:empty{display:none}
-.facts{list-style:none;padding:0;margin:0}
-.facts li{padding:6px 0;border-bottom:1px solid var(--line);font-size:15px}
-.facts li:last-child{border-bottom:0}
+.sec ul.list{margin:0;padding-left:20px}
+.sec ul.list li{margin:6px 0;font-size:15px}
+.guide{font-size:15px;background:var(--soft);border-radius:10px;padding:10px 12px;font-weight:600}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--soft);border-radius:12px;padding:4px;gap:4px}
+.seg button{min-height:44px;border:0;border-radius:9px;background:none;font-weight:600;font-size:16px;color:var(--mut);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--segon);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.seg3{grid-template-columns:1.45fr 1fr 1fr}
+.seg3 button{font-size:15px;white-space:nowrap;padding:0 10px}
+.money-in{display:flex;align-items:center;padding:0 12px;background:var(--bg)}
+.money-in span{color:var(--mut);font-weight:600}
+.money-in input{border:0;background:transparent;width:100%;min-width:0;min-height:44px;font-size:18px;font-weight:600;padding:8px 4px;outline:none;font-variant-numeric:tabular-nums}
+.money-in:focus-within{outline:3px solid var(--focus);outline-offset:2px}
+textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:10px 12px;font-size:16px}
 
 /* Loading / error */
 .loading{color:var(--mut);padding:24px 16px;text-align:center}
 .loading .bar{height:10px;border-radius:5px;background:var(--soft);margin:10px auto;max-width:280px}
-
-/* Sheet */
-.sheet-wrap{position:fixed;inset:0;z-index:50;display:flex;align-items:flex-end;justify-content:center}
-.sheet-wrap[hidden]{display:none}
-.backdrop{position:absolute;inset:0;background:rgba(0,0,0,.45)}
-.sheet{position:relative;background:var(--card);color:var(--ink);width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:20px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -6px 30px rgba(0,0,0,.25)}
-.sheet-title{font-size:18px;font-weight:600;line-height:1.35}
-.sheet-body{color:var(--mut);margin-top:8px!important;font-size:15px}
-.sheet .btns{flex-direction:column;align-items:stretch;margin-top:18px}
-.alert .amt,.alert .btns{max-width:440px}
-@media (min-width:700px){.sheet-wrap{align-items:center}.sheet{border-radius:18px;padding-bottom:20px}}
-
-/* Toast */
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:40;width:calc(100% - 32px);max-width:520px;background:var(--btn);color:var(--btnink);border-radius:14px;padding:8px 8px 8px 16px;display:flex;align-items:center;gap:12px;box-shadow:0 6px 24px rgba(0,0,0,.25);font-size:15px}
-.toast[hidden]{display:none}
-.toast span{flex:1}
-.toast .btn{background:transparent;color:var(--btnink);border-color:transparent;text-decoration:underline}
 
 @media (prefers-reduced-motion:no-preference){
   .chev{transition:transform .15s}
@@ -277,119 +207,53 @@ textarea{width:100%;min-height:140px;border:1px solid var(--line);border-radius:
 <header class="wrap hdr">
   <h1>Dip Radar</h1>
   <p class="asof" id="asof">Loading prices…</p>
-  <p class="practice">Practice money only. No real shares are bought or sold.</p>
+  <p class="practice">Practice money only. Dip Radar never places real trades.</p>
 </header>
 <div class="wrap" id="stale"></div>
 <nav class="tabs" aria-label="Sections">
   <div class="in" role="tablist">
     <button class="tab" role="tab" id="tab-today" data-tab="today" aria-controls="p-today">Today<span id="tbadge"></span></button>
-    <button class="tab" role="tab" id="tab-portfolios" data-tab="portfolios" aria-controls="p-portfolios">Portfolios</button>
-    <button class="tab" role="tab" id="tab-companies" data-tab="companies" aria-controls="p-companies">Companies</button>
-    <button class="tab" role="tab" id="tab-more" data-tab="more" aria-controls="p-more">More<span id="tdot"></span></button>
+    <button class="tab" role="tab" id="tab-portfolio" data-tab="portfolio" aria-controls="p-portfolio">Portfolio</button>
+    <button class="tab" role="tab" id="tab-watch" data-tab="watch" aria-controls="p-watch">Watch</button>
+    <button class="tab" role="tab" id="tab-more" data-tab="more" aria-controls="p-more">More</button>
   </div>
 </nav>
-<div class="wrap syncbar" id="syncbar"></div>
 <main class="wrap" id="main">
   <section id="p-today" role="tabpanel" aria-labelledby="tab-today"></section>
-  <section id="p-portfolios" role="tabpanel" aria-labelledby="tab-portfolios" class="hide"></section>
-  <section id="p-companies" role="tabpanel" aria-labelledby="tab-companies" class="hide"></section>
+  <section id="p-portfolio" role="tabpanel" aria-labelledby="tab-portfolio" class="hide"></section>
+  <section id="p-watch" role="tabpanel" aria-labelledby="tab-watch" class="hide"></section>
   <section id="p-more" role="tabpanel" aria-labelledby="tab-more" class="hide"></section>
 </main>
-<div class="sheet-wrap" id="sheet" hidden>
-  <div class="backdrop" data-act="sheet-cancel"></div>
-  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-describedby="sheetBody">
-    <p class="sheet-title" id="sheetTitle"></p>
-    <p class="sheet-body" id="sheetBody"></p>
-    <div class="btns"><button class="btn primary block" id="sheetOk" data-act="sheet-ok"></button><button class="btn block" id="sheetCancel" data-act="sheet-cancel">Cancel</button></div>
-  </div>
-</div>
-<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<script src="engine.js"></script>
+<script src="engine.js?v=2026-11-30b"></script>
 <script>
 (function () {
 'use strict';
-var TABS = ['today', 'portfolios', 'companies', 'more'];
+var TABS = ['today', 'portfolio', 'watch', 'more'];
 var $ = function (s) { return document.querySelector(s); };
 var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-var safeUrl = function (u) { return typeof u === 'string' && /^https?:\/\/[^\s"'<>]+$/i.test(u.trim()) ? u.trim() : null; };
-var ext = function (u, inner, cls) { var s = safeUrl(u); return s ? '<a' + (cls ? ' class="' + cls + '"' : '') + ' href="' + esc(s) + '" target="_blank" rel="noopener noreferrer">' + inner + '</a>' : '<span' + (cls ? ' class="' + cls + '"' : '') + '>' + inner + '</span>'; };
 var store = {
   get: function (k, d) { try { var v = localStorage.getItem('dipradar_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set: function (k, v) { try { localStorage.setItem('dipradar_' + k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  set: function (k, v) { try { localStorage.setItem('dipradar_' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del: function (k) { try { localStorage.removeItem('dipradar_' + k); } catch (e) { } }
 };
-try { ['settings', 'live', 'ports', 'verdicts', 'partial', 'profiles', 'rules', 'demoRows'].forEach(function (k) { localStorage.removeItem('dipradar_' + k); }); } catch (e) { }
-
-/* ---------- Decisions: same rules as scripts/sync.js clean() ---------- */
-var TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/, DAYRE = /^\d{4}-\d{2}-\d{2}$/, PASSRE = /^[A-Z][A-Z0-9.\-]{0,9}:\d{4}-\d{2}-\d{2}$/;
-function cleanEvent(e) {
-  if (!e || typeof e !== 'object' || ['buy', 'sell'].indexOf(e.type) < 0 || ['mega', 'gen'].indexOf(e.p) < 0) return null;
-  if (typeof e.t !== 'string' || !TICKER.test(e.t)) return null;
-  if (typeof e.day !== 'string' || !DAYRE.test(e.day)) return null;
-  if (typeof e.n !== 'number' || !isFinite(e.n)) return null;
-  var x = { type: e.type, p: e.p, t: e.t, day: e.day, n: e.n };
-  if (e.type === 'buy') { if (e.p !== 'gen' || !Number.isInteger(e.credits) || e.credits < 1 || e.credits > 10000) return null; x.credits = e.credits; }
-  if (typeof e.tm === 'string' && /^(\d{2}:\d{2}|close)$/.test(e.tm)) x.tm = e.tm;
-  if (typeof e.price === 'number' && isFinite(e.price) && e.price > 0 && e.price < 1e7) x.price = Math.round(e.price * 10000) / 10000;
-  return x;
-}
-function clean(v) {
-  var out = { events: [], passed: {}, bad: 0 };
-  if (!v || typeof v !== 'object') { out.bad = 1; return out; }
-  (Array.isArray(v.events) ? v.events : []).forEach(function (e) { var x = cleanEvent(e); if (x) out.events.push(x); else out.bad++; });
-  if (v.passed && typeof v.passed === 'object' && !Array.isArray(v.passed)) Object.keys(v.passed).forEach(function (k) {
-    if (PASSRE.test(k) && ['passed', 'bought'].indexOf(v.passed[k]) >= 0) out.passed[k] = v.passed[k]; else out.bad++;
-  });
-  return out;
-}
-var evKey = function (e) { return e.n + '|' + e.t + '|' + e.type + '|' + e.p; };
-var events = clean({ events: store.get('events', []) }).events;
-var passed = clean({ passed: store.get('passed', {}) }).passed;
-var persist = function () { var a = store.set('events', events), b = store.set('passed', passed); return a && b; };
-
-/* ---------- State ---------- */
-var D = { cfg: null, prices: null, info: { s: {} }, news: {}, intraday: {}, flags: {}, status: null, saved: { events: [], passed: {} }, savedKnown: false, res: null, err: '', loading: true, loadedAt: 0 };
-var ui = {
-  tab: 'today', pf: store.get('pf', 'mega') === 'gen' ? 'gen' : 'mega', open: {}, amounts: {}, errs: {},
-  coFilter: 'drops', coQuery: '', coLimit: 60, act: { mega: 20, gen: 20 }, restoreOpen: false, restoreMsg: '', backupMsg: '', pendingRender: false
-};
-var CO = [], CO_COUNTS = {};
-
-var allEvents = function () { var k = {}; D.saved.events.forEach(function (e) { k[evKey(e)] = 1; }); return D.saved.events.concat(events.filter(function (e) { return !k[evKey(e)]; })); };
-var allPassed = function () { return Object.assign({}, D.saved.passed, passed); };
-function unsynced() {
-  var k = {}; D.saved.events.forEach(function (e) { k[evKey(e)] = 1; });
-  var p = {}; Object.keys(passed).forEach(function (a) { if (D.saved.passed[a] !== passed[a]) p[a] = passed[a]; });
-  return { events: events.filter(function (e) { return !k[evKey(e)]; }), passed: p };
-}
-// One number everywhere (sync bar, More, Backup): buys + sells + passes. A "bought" mark belongs to its
-// buy, so it is never counted on its own (it is still sent with the other decisions).
-function syncCount(u) {
-  u = u || unsynced();
-  return u.events.length + Object.keys(u.passed).filter(function (k) { return u.passed[k] === 'passed'; }).length;
-}
-var plural = function (n, w, ws) { return n + ' ' + (n === 1 ? w : (ws || w + 's')); };
-function repoSlug() { var h = location.hostname.match(/^([^.]+)\.github\.io$/i), r = location.pathname.split('/').filter(Boolean)[0]; return h && r ? h[1] + '/' + r : 'jaydenpadhye-afk/dip-radar'; }
-var gh = function (p) { return 'https://github.com/' + repoSlug() + (p || ''); };
-function localYmd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-function syncUrl() {
-  var u = unsynced();
-  var body = 'Tap the green **Create** button below. GitHub saves these decisions for Dip Radar, replies "Done" and marks this Closed in about a minute. Then you can close this tab.\n\n```json\n' + JSON.stringify({ events: u.events, passed: u.passed }) + '\n```\n\n_Practice money only. No real shares are bought or sold._';
-  return gh('/issues/new?title=' + encodeURIComponent('Dip Radar decisions ' + localYmd(new Date())) + '&body=' + encodeURIComponent(body));
-}
+// Settings from the old rules that no longer mean anything.
+['settings', 'live', 'ports', 'verdicts', 'partial', 'profiles', 'rules', 'demoRows', 'pf'].forEach(store.del);
 
 /* ---------- Formatting ---------- */
-var MINUS = '−\u2060';
+var DAYRE = /^\d{4}-\d{2}-\d{2}$/, TICKER = /^[A-Z][A-Z0-9.\-]{0,9}$/;
+var MINUS = '−⁠';
 var fin = function (v) { return typeof v === 'number' && isFinite(v); };
 var nf2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 var nf0 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 var isZero = function (v) { return Math.abs(v) < 0.005; };
 var money = function (v) { return fin(v) ? (v <= -0.005 ? MINUS : '') + '$' + nf2.format(Math.abs(v)) : '—'; };
 var money0 = function (v) { if (!fin(v)) return '—'; var r = Math.round(v); return (r < 0 ? MINUS : '') + '$' + nf0.format(Math.abs(r)); };
-var amt = function (v) { return fin(v) && Math.abs(v - Math.round(v)) < 0.005 ? money0(v) : money(v); };
 var sMoney = function (v) { return isZero(v) ? 'no change' : (v > 0 ? '+' : MINUS) + '$' + nf2.format(Math.abs(v)); };
-// Drops and margins: one decimal.
+// Percent without a sign, one decimal ("6.2%").
+var pctAbs = function (v) { return fin(v) ? (Math.round(Math.abs(v) * 10) / 10).toFixed(1) + '%' : '—'; };
+// Percent with a sign, one decimal ("−4.2%").
 var pct1 = function (v) { if (!fin(v)) return '—'; var r = Math.round(v * 10) / 10; return (r > 0 ? '+' : r < 0 ? MINUS : '') + Math.abs(r).toFixed(1) + '%'; };
-// Gains: always signed when not zero, with more decimals for tiny moves (never an unsigned "0.0%").
+// Gains: always signed when not zero, with more decimals for tiny moves.
 var sPct = function (v) {
   if (!fin(v)) return '—';
   var a = Math.abs(v), sg = v > 0 ? '+' : MINUS;
@@ -399,118 +263,81 @@ var sPct = function (v) {
   return sg + (Math.round(a * 10) / 10).toFixed(1) + '%';
 };
 var tone = function (v) { return !fin(v) || isZero(v) ? 'zero' : v > 0 ? 'up' : 'down'; };
+var pctSpan = function (v) { return '<span class="' + tone(v) + '">' + sPct(v) + '</span>'; };
 function changeHtml(g, base) {
   if (!fin(g)) return '<span class="zero">—</span>';
   if (isZero(g)) return '<span class="zero">no change</span>';
   return '<span class="' + tone(g) + '">' + sMoney(g) + (base > 0 ? ' (' + sPct(g / base * 100) + ')' : '') + '</span>';
 }
-var fmtCap = function (b) { if (!fin(b)) return '?'; if (b >= 1000) return '$' + (b / 1000).toFixed(2) + 'T'; if (b >= 10) return '$' + Math.round(b) + 'B'; return '$' + b.toFixed(1) + 'B'; };
-var fmtX = function (v) { return v >= 10 ? nf0.format(Math.round(v)) : (Math.round(v * 10) / 10).toString(); };
-var ordinal = function (n) { var s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
+var plural = function (n, w, ws) { return n + ' ' + (n === 1 ? w : (ws || w + 's')); };
 var shortName = function (n) {
   var o = String(n || ''); n = o.replace(/\s*&\s*Co\.?$/, '');
   for (var k = 0; k < 2; k++) n = n.replace(/,?\s+(Inc\.?|Incorporated|Corporation|Corp\.?|Company|Co\.?|plc|PLC|Ltd\.?|Limited|N\.V\.|S\.A\.|L\.P\.|SE|AG)$/, '');
-  if (n !== o && /^The\s+\S/.test(n)) n = n.replace(/^The\s+/, ''); // "The AES Corporation" -> "AES", never "The AES"
+  if (n !== o && /^The\s+\S/.test(n)) n = n.replace(/^The\s+/, '');
   return n || o;
 };
 var nameOf = function (t) { var x = D.info && D.info.s && D.info.s[t]; return (x && x.n) || t; };
+function repoSlug() { var h = location.hostname.match(/^([^.]+)\.github\.io$/i), r = location.pathname.split('/').filter(Boolean)[0]; return h && r ? h[1] + '/' + r : 'jaydenpadhye-afk/dip-radar'; }
+var gh = function (p) { return 'https://github.com/' + repoSlug() + (p || ''); };
 
-/* ---------- Dates and New York time ---------- */
+/* ---------- Dates and times (shown in Pacific time, "PT") ---------- */
+var NY = 'America/New_York', PT = 'America/Los_Angeles';
 var pad = function (n) { return String(n).padStart(2, '0'); };
-var ymd = function (y, m, d) { return y + '-' + pad(m + 1) + '-' + pad(d); };
 var utcNoon = function (s) { var a = s.split('-').map(Number); return new Date(Date.UTC(a[0], a[1] - 1, a[2], 12)); };
+var addDays = function (day, n) { return new Date(+utcNoon(day) + n * 864e5).toISOString().slice(0, 10); };
 // Dates and times never break across lines: every space becomes a no-break space.
-var nb = function (x) { return String(x).replace(/\s/g, '\u00a0'); };
+var nb = function (x) { return String(x).replace(/\s/g, ' '); };
+var plain = function (x) { return String(x).replace(/[ ⁠]/g, function (c) { return c === ' ' ? ' ' : ''; }); };
 var fmtDay = function (s, o) { return DAYRE.test(s || '') ? nb(utcNoon(s).toLocaleDateString('en-US', Object.assign({ timeZone: 'UTC', month: 'short', day: 'numeric' }, o || {}))) : ''; };
 var wday = function (s) { return fmtDay(s, { weekday: 'short' }); };          // Tue, Dec 1
 var dayYear = function (s) { return fmtDay(s, { year: 'numeric' }); };        // Dec 1, 2026
-var localTime = function (d) { return nb(d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })); };
-var localDay = function (d) { return nb(d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })); };
-var localWhen = function (d) { return localTime(d) + ',\u00a0' + localDay(d); };
-var dowOf = function (y, m, d) { return new Date(Date.UTC(y, m, d)).getUTCDay(); };
-var nthDow = function (y, m, dow, n) { return 1 + ((dow - dowOf(y, m, 1) + 7) % 7) + (n - 1) * 7; };
-var lastDow = function (y, m, dow) { var ld = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return ld - ((dowOf(y, m, ld) - dow + 7) % 7); };
-// US daylight saving: second Sunday of March 2:00 to first Sunday of November 2:00 (New York wall clock).
-function nyOffset(y, m, d, h) {
-  var s = nthDow(y, 2, 0, 2), e = nthDow(y, 10, 0, 1);
-  var dst = (m > 2 && m < 10) || (m === 2 && (d > s || (d === s && h >= 2))) || (m === 10 && (d < e || (d === e && h < 2)));
-  return dst ? 4 : 5;
+var FMT = {};
+// Calendar day and minutes after midnight of an instant in a time zone.
+function zoneClock(ms, tz) {
+  var f = FMT[tz] || (FMT[tz] = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+  var o = {}; f.formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
+  return { day: o.year + '-' + o.month + '-' + o.day, mins: (+o.hour % 24) * 60 + +o.minute };
 }
-// A New York check ('HH:MM' or 'close' = 16:00) on day 'YYYY-MM-DD' as a real instant.
-function nyInstant(day, tm) {
-  if (!DAYRE.test(day || '')) return null;
-  var a = day.split('-').map(Number), H = 16, M = 0;
-  if (typeof tm === 'string' && /^\d{2}:\d{2}$/.test(tm)) { H = +tm.slice(0, 2); M = +tm.slice(3); }
-  return new Date(Date.UTC(a[0], a[1] - 1, a[2], H + nyOffset(a[0], a[1] - 1, a[2], H), M));
+var nyNow = function () { return zoneClock(Date.now(), NY); };
+// The owner's calendar day (Pacific). Words like "today" and "tonight" follow it; "has the open/close happened" uses New York.
+var ptToday = function () { return zoneClock(Date.now(), PT).day; };
+// The instant of a New York wall-clock time (minutes after midnight) on a day.
+function nyInstant(day, mins) {
+  var a = day.split('-').map(Number), t = Date.UTC(a[0], a[1] - 1, a[2], 5, mins), p = zoneClock(t, NY);
+  var got = p.mins + (p.day > day ? 1440 : p.day < day ? -1440 : 0);
+  return t - (got - mins) * 60e3;
 }
-// New York wall clock of an instant.
-function nyClock(ms) {
-  for (var k = 0, offs = [4, 5]; k < 2; k++) {
-    var t = new Date(ms - offs[k] * 3600e3), y = t.getUTCFullYear(), m = t.getUTCMonth(), d = t.getUTCDate(), h = t.getUTCHours();
-    if (nyOffset(y, m, d, h) === offs[k] || k === 1) return { day: ymd(y, m, d), mins: h * 60 + t.getUTCMinutes(), dow: t.getUTCDay() };
-  }
+var ptTime = function (d) { return nb(d.toLocaleTimeString('en-US', { timeZone: PT, hour: 'numeric', minute: '2-digit' })) + ' PT'; };
+var ptDay = function (d) { return nb(d.toLocaleDateString('en-US', { timeZone: PT, weekday: 'short', month: 'short', day: 'numeric' })); };
+// "10:15 AM PT today" or "10:15 AM PT, Mon, Nov 30".
+function ptWhen(iso) {
+  var d = iso ? new Date(iso) : null; if (!d || isNaN(d)) return '';
+  return ptTime(d) + (zoneClock(Date.now(), PT).day === zoneClock(+d, PT).day ? ' today' : ', ' + ptDay(d));
 }
-function easter(y) {
-  var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3),
-    h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
-    mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1;
-  return new Date(Date.UTC(y, mo - 1, da));
+var isWeekday = function (day) { var w = utcNoon(day).getUTCDay(); return w > 0 && w < 6; };
+// The next NYSE trading day after a day (the engine knows the holidays).
+function nextOpen(day) {
+  try { var n = DipEngine.nextOpenDay(day); if (DAYRE.test(n || '')) return n; } catch (e) { }
+  var d = addDays(day, 1); while (!isWeekday(d)) d = addDays(d, 1); return d;
 }
-var HOL = {};
-function holidays(y) {
-  if (HOL[y]) return HOL[y];
-  var s = {}, add = function (dt) { s[dt.toISOString().slice(0, 10)] = 1; };
-  var fixed = function (m, d, noSat) { var w = dowOf(y, m, d); if (w === 6) { if (!noSat) add(new Date(Date.UTC(y, m, d - 1))); } else if (w === 0) add(new Date(Date.UTC(y, m, d + 1))); else add(new Date(Date.UTC(y, m, d))); };
-  fixed(0, 1, true); add(new Date(Date.UTC(y, 0, nthDow(y, 0, 1, 3)))); add(new Date(Date.UTC(y, 1, nthDow(y, 1, 1, 3))));
-  add(new Date(+easter(y) - 2 * 864e5)); add(new Date(Date.UTC(y, 4, lastDow(y, 4, 1)))); fixed(5, 19); fixed(6, 4);
-  add(new Date(Date.UTC(y, 8, nthDow(y, 8, 1, 1)))); add(new Date(Date.UTC(y, 10, nthDow(y, 10, 4, 4)))); fixed(11, 25);
-  return (HOL[y] = s);
-}
-var isTradingDay = function (day) { var a = day.split('-').map(Number), w = dowOf(a[0], a[1] - 1, a[2]); return w > 0 && w < 6 && !holidays(a[0])[day]; };
-var addDays = function (day, n) { return new Date(+utcNoon(day) + n * 864e5).toISOString().slice(0, 10); };
-function closeMins(day) { // early closes at 1 PM: day after Thanksgiving, Christmas Eve, July 3
+var isTradingDay = function (day) { return nextOpen(addDays(day, -1)) === day; };
+// The close in New York minutes: 4 PM, or 1 PM on the day after Thanksgiving, Christmas Eve and July 3.
+function closeMins(day) {
   var a = day.split('-').map(Number);
-  if (a[1] === 11 && a[2] === nthDow(a[0], 10, 4, 4) + 1) return 780;
+  if (a[1] === 11) { var first = utcNoon(a[0] + '-11-01').getUTCDay(), thanks = 1 + ((4 - first + 7) % 7) + 21; if (a[2] === thanks + 1) return 780; }
   if ((a[1] === 12 && a[2] === 24) || (a[1] === 7 && a[2] === 3)) return 780;
   return 960;
 }
-var tmText = function (day, tm) { if (typeof tm === 'string' && /^\d{2}:\d{2}$/.test(tm)) return localTime(nyInstant(day, tm)); return tm === 'close' ? 'at the close' : ''; };
+var closePT = function (day) { return closeMins(day) === 780 ? '10 AM PT' : '1 PM PT'; };
+var alertPT = function (day) { return closeMins(day) === 780 ? '10:30 AM PT' : '1:30 PM PT'; };
+var OPEN_PT = '6:30 AM PT';
 
-/* ---------- Stale check ---------- */
-// The latest check is the one the prices on screen come from (the same time the header shows).
-// status.checked (when the job finished) is only a fallback when there are no prices yet.
-function lastCheck() {
-  if (D.res && D.res.last) return nyInstant(D.res.last, D.res.lastTm);
-  var s = D.status && D.status.checked ? new Date(D.status.checked) : null;
-  return s && !isNaN(s) ? s : null;
-}
-// "3:22 PM, Tue, Dec 1", or "the close on Tue, Dec 1" for a closing check.
-function lastCheckText() {
-  var R = D.res, lc = lastCheck(); if (!lc) return '';
-  return R && R.last && (R.lastTm === 'close' || !R.lastTm) ? 'the close on ' + wday(R.last) : localWhen(lc);
-}
-function staleSince() {
-  var last = lastCheck(); if (!last) return null;
-  var now = Date.now(), age = now - last, ny = nyClock(now), H = 3600e3;
-  // Closing prices are expected after each trading day's close check (21:30 UTC), allowing for the
-  // backup runs (the last starts at 03:17 UTC) to finish. Weekends and holidays have no checks, so they never look stale.
-  for (var k = 0; k < 10; k++) {
-    var dd0 = addDays(ny.day, -k); if (!isTradingDay(dd0)) continue;
-    var a0 = dd0.split('-').map(Number);
-    if (now < Date.UTC(a0[0], a0[1] - 1, a0[2], 21, 30) + 7 * H) continue;
-    if (+last < +nyInstant(dd0, closeMins(dd0) === 780 ? '13:00' : '16:00')) return last;
-    break;
-  }
-  var hol = 0; for (var k = 1; k <= 5; k++) { var dd = addDays(ny.day, -k), a = dd.split('-').map(Number), w = dowOf(a[0], a[1] - 1, a[2]); if (w > 0 && w < 6 && holidays(a[0])[dd]) hol++; }
-  if (age > (3.5 + hol) * 24 * H) return last;
-  // On a trading day, from the open on: a check at least every hour while the market is open, and
-  // one within the last hour before the close once it has closed (until the close check is due).
-  if (isTradingDay(ny.day) && ny.mins >= 570) {
-    var open = nyInstant(ny.day, '09:30'), shut = nyInstant(ny.day, closeMins(ny.day) === 780 ? '13:00' : '16:00');
-    if (Math.min(now, +shut) - Math.max(+last, +open) > 60 * 60e3) return last;
-  }
-  return null;
-}
+/* ---------- State ---------- */
+var EMPTY_PRICES = { dates: [], c: {}, o: {}, splits: {} };
+var D = { cfg: null, prices: EMPTY_PRICES, info: { s: {} }, live: null, status: null, res: null, err: '', loading: true, loadedAt: 0 };
+var ui = { tab: 'today', open: {}, hist: 30, q: '', copyMsg: '', myMsg: '', pendingRender: false, chartI: null };
+var U = []; // companies for the search box
+var myCredit = function () { var v = store.get('mycredit', null); return fin(v) && v > 0 && v <= 1e5 ? v : null; };
 
 /* ---------- Loading ---------- */
 function getJSON(f) {
@@ -521,444 +348,435 @@ function getJSON(f) {
   }, function () { return { fail: true }; });
 }
 var isObj = function (x) { return x && typeof x === 'object' && !Array.isArray(x); };
+// Status files written by the old scans were flat ({ mode, day, tm, filled, checked }); read them like the new shape.
+function flatStatus(s) {
+  if (!s.mode || s.close || s.live) return s;
+  var x = { day: s.day, tm: s.tm, filled: s.filled, checked: s.checked };
+  return s.mode === 'close' ? { close: x } : { live: x };
+}
 var loadingNow = false;
 function load(quiet) {
   if (loadingNow) return; loadingNow = true;
   if (!quiet) { D.loading = true; render(); }
-  var files = ['config.json', 'data/prices.json', 'data/info.json', 'data/news.json', 'data/intraday.json', 'data/flags.json', 'data/status.json', 'data/events.json'];
+  var files = ['config.json', 'data/prices.json', 'data/info.json', 'data/live.json', 'data/status.json'];
   Promise.all(files.map(getJSON)).then(function (r) {
-    if (typeof DipEngine === 'undefined') throw new Error('engine');
-    if (!r[0].v || !isObj(r[0].v) || !isObj(r[0].v.startCash)) throw new Error('config');
-    // These change what the rules replay, so a failed read is an error, not an empty file.
-    if (r[1].fail || r[2].fail || r[4].fail || r[5].fail) throw new Error('data');
+    if (typeof DipEngine === 'undefined' || typeof DipEngine.run !== 'function') throw new Error('engine');
+    if (!isObj(r[0].v)) throw new Error('config');
+    // Prices change what the rules replay, so a failed read is an error, not an empty file.
+    if (r[1].fail) throw new Error('data');
+    var p = r[1].v, lv = r[3].v;
     var nd = {
       cfg: r[0].v,
-      prices: isObj(r[1].v) && Array.isArray(r[1].v.dates) && isObj(r[1].v.c) ? r[1].v : null,
-      info: isObj(r[2].v) && isObj(r[2].v.s) ? r[2].v : { s: {} },
-      news: isObj(r[3].v) ? r[3].v : {}, intraday: isObj(r[4].v) ? r[4].v : {}, flags: isObj(r[5].v) ? r[5].v : {},
-      status: isObj(r[6].v) ? r[6].v : null
+      prices: isObj(p) && Array.isArray(p.dates) && isObj(p.c) ? p : EMPTY_PRICES,
+      info: isObj(r[2].v) && isObj(r[2].v.s) ? r[2].v : (r[2].fail ? D.info : { s: {} }),
+      live: r[3].fail ? D.live : (isObj(lv) && DAYRE.test(lv.day || '') ? lv : null),
+      status: isObj(r[4].v) ? flatStatus(r[4].v) : null
     };
-    var saved = r[7].fail ? null : clean(isObj(r[7].v) ? r[7].v : {});
-    var old = { cfg: D.cfg, prices: D.prices, info: D.info, news: D.news, intraday: D.intraday, flags: D.flags, status: D.status, saved: D.saved, savedKnown: D.savedKnown };
+    var old = { cfg: D.cfg, prices: D.prices, info: D.info, live: D.live, status: D.status };
     Object.assign(D, nd);
-    if (saved) { D.saved = { events: saved.events, passed: saved.passed }; D.savedKnown = true; }
-    try { compute(); } catch (e) { Object.assign(D, old); throw e; }
+    try { compute(); } catch (e) { Object.assign(D, old); throw new Error('update'); }
     D.err = ''; D.loadedAt = Date.now();
   }).catch(function (e) {
-    if (!quiet || !D.res) { D.res = null; D.err = e && e.message === 'engine' ? 'engine' : 'load'; }
+    if (!quiet || !D.res) { D.res = null; D.err = e && (e.message === 'engine' || e.message === 'update') ? e.message : 'load'; }
   }).then(function () {
     loadingNow = false; D.loading = false;
     var ae = document.activeElement;
     if (quiet && ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) { ui.pendingRender = true; renderChrome(); return; }
-    if (quiet && !$('#sheet').hidden) { ui.pendingRender = true; return; }
     render();
   });
 }
 function compute() {
-  D.res = DipEngine.run(D.prices, D.info, D.cfg, allEvents(), D.intraday, D.flags);
-  buildCompanies();
+  D.res = DipEngine.run(D.prices, D.cfg, D.live);
+  var s = (D.info && D.info.s) || {}, keys = Object.keys(D.prices.c || {});
+  if (!keys.length) keys = Object.keys(s);
+  U = keys.filter(function (t) { return t !== 'SPY' && TICKER.test(t); }).sort().map(function (t) {
+    var n = (s[t] && s[t].n) || ''; return { t: t, n: n, q: (t + ' ' + n).toLowerCase() };
+  });
 }
-var todayNY = function () { return nyClock(Date.now()).day; };
-var flagNow = function (t) { var r = D.res; return DipEngine.flagged(D.flags, t, (r && r.last) || todayNY(), '~'); };
+var lastSaved = function () { var d = D.prices.dates; return d.length ? d[d.length - 1] : null; };
+// A market day after the last saved close: the orders filled at today's open, and the next ones come after the close.
+var liveDay = function () { var R = D.res, L = D.live; return !!(R && R.last && L && L.day > R.last); };
 
-/* ---------- Shared pieces ---------- */
-function waiting() {
-  var R = D.res; if (!R) return [];
-  var P = allPassed(), latest = {};
-  R.alerts.forEach(function (a) { if (a && a.t && (!latest[a.t] || a.day >= latest[a.t].day)) latest[a.t] = a; });
-  // Done when passed, or when a buy of yours actually went through after the alert. A "bought" mark with
-  // no buy behind it (old site bug, odd backup) leaves the alert waiting, so it can be decided again.
-  var bought = function (a) { return R.P.gen.log.some(function (l) { return l.type === 'buy' && l.t === a.t && l.day >= a.day; }); };
-  return Object.keys(latest).map(function (t) { return latest[t]; }).filter(function (a) { return P[a.t + ':' + a.day] !== 'passed' && !bought(a); })
-    .sort(function (a, b) { return a.day < b.day ? 1 : a.day > b.day ? -1 : a.t < b.t ? -1 : 1; });
+/* ---------- Header and stale notes ---------- */
+// Notes about late or missing data. "alert" ones say the automatic checks may have stopped.
+function staleNotes() {
+  var out = [], now = Date.now(), ny = nyNow(), ls = lastSaved(), H = 3600e3;
+  // Closing prices: due by 3.5 hours after each trading day's close (the check runs about 30 minutes after it).
+  for (var k = 0; k < 10; k++) {
+    var d = addDays(ny.day, -k); if (!isTradingDay(d)) continue;
+    if (now < nyInstant(d, closeMins(d)) + 3.5 * H) continue;
+    if (!ls || ls < d) out.push({ alert: true, text: 'No closing prices since ' + (ls ? wday(ls) : 'the start') + '. The automatic check may have stopped, so orders may be missing. Ask Claude to check, or open GitHub ▸ Actions.' });
+    break;
+  }
+  // Live prices: a check at least every hour while the market is open.
+  if (!out.length && isTradingDay(ny.day)) {
+    var open = nyInstant(ny.day, 570), shut = nyInstant(ny.day, closeMins(ny.day));
+    if (now > open + 0.75 * H && now < shut) {
+      // The newest market-hours check today, from live.json or status.json.
+      var lc = null, sl = D.status && D.status.live;
+      [D.live, isObj(sl) ? sl : null].forEach(function (x) { var t = x && x.day === ny.day && x.checked ? new Date(x.checked) : null; if (t && !isNaN(t) && (!lc || t > lc)) lc = t; });
+      if (!lc) out.push({ alert: true, text: 'No live prices yet today. The market-hours check may have stopped. Ask Claude to check, or open GitHub ▸ Actions.' });
+      else if (now - lc > H) out.push({ alert: true, text: 'Live prices haven\'t updated since ' + ptTime(lc) + '. The market-hours check may have stopped. Ask Claude to check, or open GitHub ▸ Actions.' });
+    }
+  }
+  var sc = D.status && D.status.close;
+  if (isObj(sc) && ls && sc.day === ls && fin(sc.filled) && sc.filled < 0.9) out.push({ text: 'Some closing prices for ' + wday(ls) + ' are missing (' + Math.floor(sc.filled * 100) + '% in). A backup check runs later.' });
+  if (isObj(sc) && ls && sc.day === ls && sc.alert === 'failed') out.push({ text: 'The GitHub alert for the ' + wday(ls) + ' orders could not be sent. The Today tab is up to date. A backup check tries again later.' });
+  return out;
 }
-function newsHtml(t, n) {
-  var x = D.news[t], it = x && Array.isArray(x.items) ? x.items.filter(function (i) { return i && typeof i === 'object' && i.h; }) : [];
-  if (!it.length) return '<p class="small">No headlines in the past week.</p>';
-  return headlineList(it.slice(0, n || 3));
-}
-// Full-row headline links, at least 44px tall.
-function headlineList(it) {
-  return '<ul class="links">' + it.map(function (i) {
-    var meta = [i.s ? esc(i.s) : '', DAYRE.test(i.d || '') ? esc(fmtDay(i.d)) : ''].filter(Boolean).join(' · ');
-    var inner = '<span class="hl nm">' + esc(i.h) + '</span>' + (meta ? '<span class="meta">' + meta + '</span>' : '');
-    var u = safeUrl(i.u);
-    return '<li>' + (u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + inner + '</a>' : '<div class="nolink">' + inner + '</div>') + '</li>';
-  }).join('') + '</ul>';
-}
-function pauseHtml(t) {
-  var f = flagNow(t); if (!f) return '';
-  var until = DAYRE.test(f.until || '') ? wday(f.until) : 'further notice';
-  return '<div class="pause"><p>Automatic buys paused until ' + esc(until) + ': a headline mentions “' + esc(f.word || 'danger words') + '”.</p>' + (f.h ? ext(f.u, esc(f.h), 'nm') : '') + '</div>';
-}
-function logLabel(l) {
-  var w = String(l.why || '');
-  if (l.type === 'skip') return 'Skipped (not enough cash)';
-  if (/^Bought by you/.test(w)) return 'Your buy';
-  return w.split(':')[0] || 'Buy';
-}
-function logParts(l, close) {
-  var parts = ['<b>' + esc(l.t) + '</b>'];
-  if (l.type === 'sell') parts.push('Sold for ' + money(l.amount) + ' <span class="' + tone(l.gain) + '">(' + (fin(l.gain) && Math.abs(l.gain) >= 0.05 ? sPct(l.gain) : 'no change') + ')</span>');
-  else if (l.type === 'skip') parts.push(esc(logLabel(l)), amt(l.amount));
-  else parts.push(esc(logLabel(l)), '<span class="nw">' + amt(l.amount) + ' at ' + money(l.price) + '</span>');
-  return { main: parts.join(' · '), when: l.tm === 'close' && !close ? '' : tmText(l.day, l.tm) };
-}
-// One line: "MSFT · First buy · $50 at $333.04 · 10:22 AM". If it can't fit, the time moves to its
-// own muted line (no stray leading "·"); see fitLines().
-function lineHtml(l, close) {
-  var x = logParts(l, close);
-  return '<span class="line"><span class="lm">' + x.main + '</span>' + (x.when ? '<span class="lw"><span class="sep"> · </span><span class="nw">' + esc(x.when) + '</span></span>' : '') + '</span>';
-}
-var openAttr = function (id) { return ui.open[id] ? ' open' : ''; };
-var stepCost = function (x) { return ((x && x.re) ? D.cfg.reStepCredits : D.cfg.stepCredits) * D.cfg.credit; };
-function genCashMax() { var c = D.res ? D.res.P.gen.cash : 0; return Math.max(0, Math.floor((c + 1e-6) / D.cfg.credit) * D.cfg.credit); }
-
-/* ---------- Header, tabs, sync bar ---------- */
 function renderChrome() {
-  var R = D.res, a = $('#asof');
-  if (D.loading && !R) a.textContent = 'Loading prices…';
-  else if (D.err) a.textContent = 'Could not load prices';
-  else if (!R || !R.last) a.textContent = 'No prices yet';
-  else if (R.lastTm === 'close' || !R.lastTm) a.textContent = 'Closing prices from ' + wday(R.last);
-  else a.textContent = 'Prices from ' + localWhen(nyInstant(R.last, R.lastTm));
-  var st = R ? staleSince() : null;
-  setHTML('#stale', (st ? '<div class="stale" role="alert"><p>Prices haven\'t updated since ' + esc(lastCheckText()) + '. The automatic checks may have stopped. Ask Claude to check, or open GitHub ▸ Actions.</p><a class="btn sm" href="' + esc(gh('/actions')) + '" target="_blank" rel="noopener noreferrer">Open GitHub ▸ Actions</a></div>' : '') +
-    (R && !D.savedKnown ? '<div class="stale"><p>Could not read the decisions saved on GitHub, so the portfolios may leave some of them out. It tries again every few minutes.</p></div>' : ''));
-  // When GitHub's saved decisions could not be read, every decision on this phone counts as unsaved.
-  var w = R ? waiting().length : 0, n = R ? syncCount() : (D.err ? syncCount() : 0);
-  setHTML('#tbadge', w ? '<span class="badge" aria-label="' + plural(w, 'decision') + ' waiting">' + w + '</span>' : '');
-  setHTML('#tdot', n ? '<span class="dot" role="img" aria-label="Decisions not saved to GitHub"></span>' : '');
+  var R = D.res, ls = lastSaved(), L = D.live, txt;
+  if (D.loading && !R) txt = 'Loading prices…';
+  else if (!R) txt = 'Could not load prices';
+  else if (L && ls && L.day > ls && ptWhen(L.checked)) txt = 'Live prices from ' + ptWhen(L.checked);
+  else if (ls) txt = 'Closing prices from ' + wday(ls);
+  else txt = 'No prices yet';
+  $('#asof').textContent = txt;
+  var notes = R ? staleNotes() : [];
+  setHTML('#stale', notes.map(function (n) {
+    return '<div class="stale"' + (n.alert ? ' role="alert"' : '') + '><p>' + esc(n.text) + '</p>' + (n.alert ? '<a class="btn sm" href="' + esc(gh('/actions')) + '" target="_blank" rel="noopener noreferrer">Open GitHub ▸ Actions</a>' : '') + '</div>';
+  }).join(''));
+  var n = R && R.started && !liveDay() && !openPassed() && !alertState() ? (R.orders || []).length : 0;
+  setHTML('#tbadge', n ? '<span class="badge" aria-label="' + plural(n, 'order') + '">' + n + '</span>' : '');
   TABS.forEach(function (t) { var b = $('#tab-' + t); b.setAttribute('aria-selected', String(ui.tab === t)); b.tabIndex = ui.tab === t ? 0 : -1; });
-  setHTML('#syncbar', n ? '<div class="card"><p class="msg">' + syncMsg(n) + '</p>' + saveRow('how-bar') + '</div>' : '');
 }
 // Only touch the page when the HTML really changed, so a timer refresh never steals focus or re-announces.
 function setHTML(sel, html) { var el = $(sel); if (el && el._h !== html) { el.innerHTML = html; el._h = html; } }
-function syncMsg(n) {
-  return D.savedKnown ? plural(n, 'decision') + ' not saved to GitHub yet'
-    : plural(n, 'decision') + ' on this phone may not be saved to GitHub yet. Tap Save to GitHub to be safe.';
+
+/* ---------- Orders (same words as the alert) ---------- */
+var orderText = function (o) { return o.type === 'sell' ? 'Sell all of ' + o.t : 'Buy ' + plural(o.credits, 'credit') + ' of ' + o.t; };
+var forYou = function (credits) { var m = myCredit(); return m && fin(credits) ? '≈ ' + money0(credits * m) + ' for you' : ''; };
+function sellReason(o) {
+  var r = D.res.rules, held = fin(o.held) ? o.held : (D.res.pos[o.t] && D.res.pos[o.t].held) || r.maxDays;
+  if (o.kind === 'bounce') return 'Up ' + pctAbs(o.gain) + ' from the average price paid';
+  if (o.kind === 'time') return 'Held ' + held + ' trading days (' + sPct(o.gain) + ')';
+  if (o.kind === 'gone') return 'No price for 10 trading days';
+  return o.why || '';
 }
-function saveRow(id) {
-  var o = !!ui.open[id];
-  return '<div class="btns"><a class="btn primary" href="' + esc(syncUrl()) + '" target="_blank" rel="noopener noreferrer">Save to GitHub</a><button class="linkbtn" data-act="how" data-id="' + id + '" aria-expanded="' + o + '" aria-controls="' + id + '">How?</button></div>' +
-    '<div class="howtext" id="' + id + '"' + (o ? '' : ' hidden') + '><p>On the GitHub page, sign in if asked and tap the green Create button. GitHub saves it, replies “Done” and marks it Closed in about a minute. Then you can close that tab. Syncing twice does no harm.</p><p>This message goes away within about 5 minutes after that. If GitHub\'s reply says to tap Sync again, tap Save to GitHub here.</p></div>';
+function orderWhy(o) {
+  if (o.type === 'sell') return esc(sellReason(o)) + (fin(o.amount) ? ' · about ' + money0(o.amount) + ' practice' : '');
+  var r = D.res.rules;
+  return money0(o.amount) + ' practice · ' + (fin(o.drop) ? pctAbs(o.drop) + ' below its ' + r.dropDays + '-day high, above its ' + r.trendDays + '-day average' : esc(o.why || ''));
+}
+function orderLi(o) {
+  var y = o.type === 'buy' ? forYou(o.credits) : '';
+  return '<li><p class="oline">' + esc(orderText(o)) + (y ? ' <span class="you">' + y + '</span>' : '') + '</p><p class="why"><span class="nm">' + esc(shortName(nameOf(o.t))) + '</span> · ' + orderWhy(o) + '</p></li>';
+}
+function copyText() {
+  var R = D.res, m = myCredit();
+  var lines = (R.orders || []).map(function (o) {
+    return orderText(o) + (o.type === 'buy' ? (m ? ' (about ' + money0(o.credits * m) + ' for you)' : ' (' + money0(o.amount) + ' practice)') : '');
+  });
+  return plain('Orders for the ' + OPEN_PT + ' open on ' + wday(nextOpen(R.last)) + ':\n' + lines.join('\n'));
+}
+// One line of the trade history or of today's fills.
+function logLine(l) {
+  var t = '<b>' + esc(l.t) + '</b> · ';
+  if (l.type === 'buy') { var y = forYou(l.credits); return t + 'Bought ' + plural(l.credits, 'credit') + ' · <span class="nw">' + money(l.amount) + ' at ' + money(l.price) + '</span>' + (y ? ' <span class="nw calm">(' + y + ')</span>' : ''); }
+  if (l.type === 'sell') {
+    var k = { bounce: 'hit +' + D.res.rules.exitGain + '%', time: 'time up', gone: 'no price' }[l.kind];
+    return t + 'Sold for <span class="nw">' + money(l.amount) + '</span> · <span class="' + tone(l.gain) + '">' + sPct(l.gain) + '</span>' + (k ? ' <span class="calm nw">(' + k + ')</span>' : '');
+  }
+  return t + 'Skipped' + (fin(l.credits) ? ' ' + plural(l.credits, 'credit') : '') + ' · <span class="calm">' + esc(l.why || 'not enough cash') + '</span>';
 }
 
 /* ---------- Today ---------- */
+function valueLine() {
+  var R = D.res, sc = R.startCash;
+  if (!R.started) return '<p class="valline"><span>Practice value <b>' + money0(sc) + '</b></span><span>Starts ' + (R.start === ptToday() ? 'today' : esc(wday(R.start))) + '</span></p>';
+  var lv = liveDay(), cv = R.curve || [], last = cv[cv.length - 1], prev = cv[cv.length - 2];
+  var chg = lv ? R.value - R.valueClose : last && prev ? last.value - prev.value : R.value - sc;
+  var base = lv ? R.valueClose : prev ? prev.value : sc;
+  var lbl = lv || R.last === ptToday() ? 'Today' : wday(R.last), spy = spyNow();
+  return '<p class="valline"><span>Practice value <b>' + money(R.value) + '</b></span><span>' + esc(lbl) + ' ' + changeHtml(chg, base) + '</span>' +
+    (fin(spy) ? '<span>Since start ' + pctSpan(R.value / sc * 100 - 100) + ' (SPY ' + pctSpan(spy / sc * 100 - 100) + ')</span>' : '') + '</p>';
+}
+// What the start money would be worth in SPY now (live on a market day).
+function spyNow() {
+  var R = D.res, cv = R.curve || [], last = cv[cv.length - 1]; if (!last || !fin(last.spy)) return null;
+  if (!liveDay()) return last.spy;
+  var p = D.live.p && D.live.p.SPY, i = D.prices.dates.lastIndexOf(last.day), c = i >= 0 && D.prices.c.SPY ? D.prices.c.SPY[i] : null;
+  return fin(p) && fin(c) && c > 0 ? last.spy * p / c : last.spy;
+}
 function renderToday() {
-  var R = D.res, c = D.cfg, h = '<h2 class="title">Today</h2>';
-  if (!R.last) h += '<div class="card"><p>No prices yet. The first check runs on the next market day.</p></div>';
-  var W = waiting();
-  h += '<h3 class="sh">Needs your decision' + (W.length ? ' (' + W.length + ')' : '') + '</h3>';
-  if (!W.length) h += '<div class="card"><p class="calm">Nothing needs you right now. Mega Dip buys by itself.</p></div>';
-  else h += '<div class="stack">' + W.map(alertCard).join('') + '</div>';
-  // Portfolio tiles
-  h += '<h3 class="sh">Your practice portfolios</h3><div class="tiles">' + ['mega', 'gen'].map(function (p) {
-    var v = R.value(p), g = v - c.startCash[p];
-    return '<button class="tile" data-act="openpf" data-p="' + p + '"><span class="lbl">' + (p === 'mega' ? 'Mega Dip' : 'Generational') + '</span><span class="val">' + money(v) + '</span><span class="chg">' + changeHtml(g, c.startCash[p]) + '</span></button>';
-  }).join('') + '</div>';
-  if (R.last) h += autoHtml() + blockedHtml();
+  var R = D.res, h = '<h2 class="title">Today</h2>' + valueLine();
+  if (!R.started || !R.last) {
+    var s = R.start || D.cfg.startDate, ny = nyNow(), ptd = ptToday();
+    // The first decision is at the first trading-day close on or after the start date.
+    var first = DAYRE.test(s || '') ? (isTradingDay(s) ? s : nextOpen(s)) : null;
+    if (!first) h += '<h3 class="sh">Orders for the next open</h3><div class="card"><p class="strong">No start date is set yet.</p><p class="calm">Ask Claude to set one in config.json.</p></div>';
+    else {
+      var tdy = first === ptd, closed = first < ny.day || (first === ny.day && ny.mins >= closeMins(first));
+      h += '<h3 class="sh">Orders for the next open</h3><div class="card">' + (closed
+        ? '<p class="strong">The first closing prices (' + esc(tdy ? 'today' : wday(first)) + ') are on the way.</p><p class="calm">The first orders usually come about ' + alertPT(first) + ' on the close day. They fill at the ' + OPEN_PT + ' open on ' + esc(wday(nextOpen(first))) + '.</p>'
+        : '<p class="strong">Dip Radar starts at the ' + closePT(first) + ' close ' + (tdy ? 'today' : 'on ' + esc(wday(first))) + '.</p><p class="calm">The first orders come about ' + alertPT(first) + (tdy ? '' : ' that day') + '. They fill at the ' + OPEN_PT + ' open on ' + esc(wday(nextOpen(first))) + '.</p>') + '</div>';
+    }
+  } else if (liveDay()) h += liveHtml();
+  else h += ordersHtml();
   $('#p-today').innerHTML = h;
 }
-function alertCard(a) {
-  var R = D.res, c = D.cfg, t = a.t, now = R.priceOn(t), key = t + ':' + a.day;
-  var when = wday(a.day) + (a.tm && /^\d{2}:\d{2}$/.test(a.tm) ? ' (' + tmText(a.day, a.tm) + ')' : '');
-  var nowTxt = fin(now) ? ' Now ' + money(now) + '.' : ' No current price right now.';
-  var s = a.paid === false
-    ? 'Mega Dip reached its ' + ordinal(c.maxSteps) + ' extra buy on ' + when + ' at ' + money(a.price) + ' and stopped buying it. The last extra buy was skipped: Mega Dip ran out of cash.' + nowTxt
-    : 'Mega Dip made all ' + c.maxSteps + ' extra buys and stopped buying it on ' + when + ' at ' + money(a.price) + '.' + nowTxt;
-  // The high it fell from (the same high the alert measured), and how far below it the price is now.
-  var high = fin(a.drop) && a.drop > -100 && fin(a.price) ? a.price / (1 + a.drop / 100) : null;
-  var dNow = high && fin(now) ? (now / high - 1) * 100 : a.drop, big;
-  if (!fin(dNow)) big = 'Big drop from its high';
-  else if (dNow < 0) big = 'Down ' + Math.abs(dNow).toFixed(1) + '% from its high' + (high ? ' of ' + money(high) : '');
-  else big = 'Back at its high' + (high ? ' of ' + money(high) : '');
-  var h = '<article class="card alert" id="al-' + esc(t) + '">';
-  h += '<p class="al-name"><span class="nm">' + esc(nameOf(t)) + '</span> <span class="tk">' + esc(t) + '</span></p>';
-  h += '<p class="bigdrop">' + big + '</p>';
-  h += '<p>' + esc(s) + '</p>';
-  var q = R.P.mega.pos[t];
-  if (q) h += '<p>Mega Dip owns ' + money0(q.cost) + ' of it' + (fin(now) ? ' (worth ' + money0(q.sh * now) + ' now)' : '') + '.</p>';
-  h += pauseHtml(t);
-  h += '<p class="subh">Headlines</p>' + newsHtml(t, 3);
-  h += '<p class="guide">Read the headlines. If the business itself looks broken (fraud, debt trouble, losing its customers), pass. If the drop is about something that does not change the business, it may be a bargain.</p>';
-  var max = genCashMax(), def = c.genCredits * c.credit, val = ui.amounts[t] != null ? ui.amounts[t] : String(Math.min(def, max) || def);
-  var canBuy = fin(now) && max >= c.credit, lbl = buyLabel(val);
-  h += '<div class="amt"><label for="amt-' + esc(t) + '">Amount to buy</label><div class="stepper"><button class="btn" data-act="dec" data-t="' + esc(t) + '" aria-label="$' + c.credit + ' less"' + (canBuy ? '' : ' disabled') + '>' + MINUS + '</button>' +
-    '<div class="money-in"><span aria-hidden="true">$</span><input id="amt-' + esc(t) + '" data-amt="' + esc(t) + '" inputmode="numeric" autocomplete="off" value="' + esc(val) + '"' + (canBuy ? '' : ' disabled') + ' aria-describedby="cash-' + esc(t) + ' err-' + esc(t) + '"></div>' +
-    '<button class="btn" data-act="inc" data-t="' + esc(t) + '" aria-label="$' + c.credit + ' more"' + (canBuy ? '' : ' disabled') + '>+</button></div>' +
-    '<p class="small" id="cash-' + esc(t) + '" style="margin-top:6px">Generational cash left: ' + money(R.P.gen.cash) + '</p>' +
-    '<p class="err" id="err-' + esc(t) + '" aria-live="polite">' + esc(ui.errs[t] || (!fin(now) ? 'There is no current price for ' + t + ', so it can\'t be bought right now.' : max < c.credit ? 'Not enough Generational cash left to buy.' : '')) + '</p></div>';
-  h += '<div class="btns"><button class="btn primary block" data-act="buy" data-t="' + esc(t) + '" data-day="' + esc(a.day) + '" id="buy-' + esc(t) + '"' + (canBuy ? '' : ' disabled') + '>' + esc(lbl) + '</button>' +
-    '<button class="btn block" data-act="pass" data-t="' + esc(t) + '" data-day="' + esc(a.day) + '">Pass</button></div>';
-  return h + '</article>';
+// True when the open the current orders were meant for has already happened (and no live prices show the fills).
+// The closing prices behind the orders are not complete yet ('waiting': no alert yet), or the orders changed after
+// the alert and an update follows ('update'). From status.json, written by the closing scan.
+function alertState() {
+  var R = D.res, sc = D.status && D.status.close;
+  if (!R || !R.last || !isObj(sc) || sc.day !== R.last) return '';
+  if (sc.alert === 'waiting' || (sc.alert == null && fin(sc.filled) && sc.filled < 0.9)) return 'waiting';
+  return sc.alert === 'update waiting' ? 'update' : '';
 }
-function parseAmt(s) { s = String(s == null ? '' : s).replace(/[$,\s]/g, ''); if (!s) return null; if (!/^\d+(\.\d+)?$/.test(s)) return NaN; return +s; }
-function buyLabel(s) { var v = parseAmt(s); return fin(v) && v > 0 && v % D.cfg.credit === 0 && v <= genCashMax() + 1e-9 ? 'Buy ' + money0(v) : 'Buy'; }
-function checkAmt(t) {
-  // getElementById, not a CSS selector: tickers like BRK.B contain a dot.
-  var c = D.cfg, inp = document.getElementById('amt-' + t), v = parseAmt(ui.amounts[t] != null ? ui.amounts[t] : (inp || {}).value), max = genCashMax(), cash = D.res.P.gen.cash;
-  if (v === null) return { msg: 'Enter an amount.' };
-  if (!fin(v)) return { msg: 'Enter a dollar amount, like ' + money0(c.genCredits * c.credit) + '.' };
-  if (v < c.credit) return { msg: 'Enter at least ' + money0(c.credit) + '.' };
-  if (Math.abs(v / c.credit - Math.round(v / c.credit)) > 1e-9) return { msg: 'Use a multiple of ' + money0(c.credit) + ', like ' + money0(Math.floor(v / c.credit) * c.credit || c.credit) + '.' };
-  if (v > max + 1e-9) return { msg: 'That is more than the ' + money(cash) + ' Generational cash left.' };
-  return { amount: v, credits: Math.round(v / c.credit) };
-}
-function autoHtml() {
-  var R = D.res, log = R.P.mega.log.filter(function (l) { return l.type === 'buy' || l.type === 'skip'; });
-  var rows = log.filter(function (l) { return l.day === R.last; }), title = 'Bought automatically · ' + wday(R.last), multi = false;
-  if (!rows.length) { var set = {}; R.days.slice(-5).forEach(function (d) { set[d] = 1; }); rows = log.filter(function (l) { return set[l.day]; }); title = 'Bought automatically · last 5 trading days'; multi = true; }
-  var h = '<h3 class="sh">' + esc(title) + '</h3>';
-  if (!rows.length) return h + '<div class="card"><p class="calm">No automatic buys in the last 5 trading days.</p></div>';
-  rows = rows.slice().reverse();
-  h += '<div class="rows">'; var lastDay = '';
-  rows.forEach(function (l, i) {
-    if (multi && l.day !== lastDay) { h += '<p class="dayh">' + esc(wday(l.day)) + '</p>'; lastDay = l.day; }
-    var id = 'auto:' + l.day + ':' + l.tm + ':' + l.t + ':' + l.type + ':' + i;
-    h += '<details class="row" data-id="' + esc(id) + '"' + openAttr(id) + '><summary>' + lineHtml(l, !multi) + '<span class="sr">Details</span><span class="chev" aria-hidden="true"></span></summary><div class="row-body"><p class="nm"><span class="strong">' + esc(nameOf(l.t)) + '.</span> ' + esc(l.why) + '.</p>' + pauseHtml(l.t) + newsHtml(l.t, 3) + '</div></details>';
-  });
-  return h + '</div>';
-}
-function blockedHtml() {
-  var R = D.res, c = D.cfg, seen = {}, B = R.blocked.filter(function (b) { if (!b || seen[b.t]) return false; seen[b.t] = 1; return true; });
-  if (!B.length) return '';
-  var col = function (list) { return '<div class="cols">' + list.slice().sort(function (a, b) { return (a.d || 0) - (b.d || 0); }).map(function (b) { return '<button data-act="co" data-t="' + esc(b.t) + '"><b>' + esc(b.t) + '</b> <span class="num">' + pct1(b.d) + '</span></button>'; }).join('') + '</div>'; };
-  var by = function (k) { return B.filter(function (b) { return b.kind === k; }); };
-  var inner = '<p class="small">Safe companies ' + c.entryDrop + '% or more below their ' + c.window + '-day high at the latest check that were not bought, and why.</p>';
-  var ind = {}; by('industry').forEach(function (b) { var k = b.ind || 'Other'; (ind[k] = ind[k] || []).push(b); });
-  Object.keys(ind).sort(function (a, b) { return ind[b].length - ind[a].length; }).forEach(function (k) {
-    var L = ind[k], med = DipEngine.median(L.map(function (b) { return b.val; }));
-    inner += '<div class="grp"><h4>Most stocks in ' + esc(k) + ' fell ' + (fin(med) ? Math.round(med) + '%' : 'a lot') + ' too (' + L.length + ')</h4><p class="small">The drop looks like it is about the whole industry, not one company.</p>' + col(L) + '</div>';
-  });
-  var m = by('market');
-  if (m.length) { var mv = DipEngine.median(m.map(function (b) { return b.val; })); inner += '<div class="grp"><h4>The whole market fell too (' + m.length + ')</h4><p class="small">The S&amp;P 500 fell ' + (fin(mv) ? mv.toFixed(1) + '%' : c.mktMax + '% or more') + ' too, so these drops are about the market, not the companies.</p>' + col(m) + '</div>'; }
-  var sp = by('spike');
-  if (sp.length) inner += '<div class="grp"><h4>Giving back a recent jump (' + sp.length + ')</h4><p class="small">Still close to ' + (sp.length === 1 ? 'its' : 'their') + ' ' + (c.avgDays || 30) + '-day average, so the drop looks like giving back a recent jump, not a real dip.</p>' + col(sp) + '</div>';
-  var nw = by('news');
-  if (nw.length) inner += '<div class="grp"><h4>Paused for bad news (' + nw.length + ')</h4>' + nw.map(function (b) {
-    var f = b.flag || flagNow(b.t) || {};
-    return '<div>' + col([b]) + '<p class="small" style="margin-top:6px">Paused until ' + esc(DAYRE.test(f.until || '') ? wday(f.until) : 'further notice') + ': a headline mentions “' + esc(f.word || '') + '”.</p>' + (f.h ? headlineList([{ h: f.h, u: f.u }]) : '') + '</div>';
-  }).join('') + '</div>';
-  var spl = by('split');
-  if (spl.length) inner += '<div class="grp"><h4>Looks like a stock split (' + spl.length + ')</h4><p class="small">The price moved like a stock split, so it is ignored until the split is confirmed.</p>' + col(spl) + '</div>';
-  return '<details class="card blk" style="padding:0;margin-top:28px" data-id="blocked"' + openAttr('blocked') + '><summary><h3 class="inl">Big drops not bought (' + B.length + ')</h3><span class="chev" aria-hidden="true"></span></summary><div class="inner">' + inner + '</div></details>';
-}
-
-/* ---------- Portfolios ---------- */
-function renderPortfolios() {
-  var R = D.res, c = D.cfg, p = ui.pf, P = R.P[p], v = R.value(p), g = v - c.startCash[p];
-  var h = '<h2 class="title">Portfolios</h2><div class="seg" role="group" aria-label="Portfolio"><button data-act="pf" data-p="mega" aria-pressed="' + (p === 'mega') + '">Mega Dip</button><button data-act="pf" data-p="gen" aria-pressed="' + (p === 'gen') + '">Generational</button></div>';
-  h += '<p class="explain">' + (p === 'mega' ? 'Buys by itself · you decide when to sell' : 'Only your own buys from Generational alerts') + '</p>';
-  h += '<div class="card sum" style="margin-top:12px"><p class="lbl">Value now</p><p class="bigval">' + money(v) + '</p><p>' + changeHtml(g, c.startCash[p]) + ' since start · <span class="nw">Cash ' + money(P.cash) + '</span></p></div>';
-  var pos = Object.keys(P.pos).map(function (t) { var q = P.pos[t], now = R.priceOn(t); return { t: t, q: q, now: now, val: fin(now) ? q.sh * now : null }; })
-    .sort(function (a, b) { return (b.val || 0) - (a.val || 0); });
-  h += '<h3 class="sh">Holdings' + (pos.length ? ' (' + pos.length + ')' : '') + '</h3>';
-  if (!pos.length && P.log.length) h += '<div class="card"><p class="empty">No holdings right now.</p></div>';
-  else if (!pos.length) h += '<div class="card"><p class="empty">' + (p === 'mega' ? 'No automatic buys yet. Mega Dip buys when a safe company falls ' + c.entryDrop + '% or more on its own.' : 'Nothing bought yet. When a stock uses all ' + c.maxSteps + ' extra buys it appears on Today for you to decide.') + '</p></div>';
-  else h += '<div class="stack">' + pos.map(function (o) { return holdCard(p, o); }).join('') + '</div>';
-  if (p === 'gen') {
-    var AP = allPassed(), ps = Object.keys(AP).filter(function (k) { return AP[k] === 'passed'; }).sort(function (a, b) { return a.split(':')[1] < b.split(':')[1] ? 1 : -1; });
-    if (ps.length) h += '<p class="small" style="margin-top:14px">You passed on: ' + ps.map(function (k) { var a = k.split(':'); return esc(a[0]) + ' (' + esc(fmtDay(a[1])) + ')'; }).join(', ') + '</p>';
-  }
-  // No activity yet: the empty holdings message above already says so, so no second empty card.
-  var log = P.log.slice().reverse();
-  if (log.length) {
-    h += '<h3 class="sh">Activity</h3>';
-    var shown = log.slice(0, ui.act[p]), lastDay = '';
-    h += '<div class="rows">';
-    shown.forEach(function (l) { if (l.day !== lastDay) { h += '<p class="dayh">' + esc(wday(l.day)) + '</p>'; lastDay = l.day; } h += '<p class="rowx">' + lineHtml(l) + '</p>'; });
-    h += '</div>';
-    if (log.length > shown.length) h += '<button class="btn block more-btn" data-act="actmore">Show more (' + (log.length - shown.length) + ' more)</button>';
-  }
-  $('#p-portfolios').innerHTML = h;
-}
-function megaStatus(t) {
-  var x = D.res.st[t], c = D.cfg, out = [], f = x && x.ph === 'gen' ? null : flagNow(t); // a stopped ladder has nothing to pause
-  // A news pause comes first, and then there is no "next buy" to promise.
-  if (f) out.push('Automatic buys paused until ' + (DAYRE.test(f.until || '') ? wday(f.until) : 'further notice') + ' (news)');
-  if (!x) return out.join(' · ');
-  if (x.ph === 'active') {
-    out.push('Extra buys: ' + x.steps + ' of ' + c.maxSteps);
-    var stepAt = money(x.last * (1 - c.step / 100));
-    if (!f && x.armed) out.push('Next buy: ' + money0(c.reCredits * c.credit) + ' if it falls back to ' + money(x.low) + ' · then ' + money0(c.reStepCredits * c.credit) + ' at ' + stepAt + ' or lower');
-    else if (!f) out.push('Next buy at ' + stepAt + ' or lower (' + money0(stepCost(x)) + ')');
-    if (x.re && D.res.P.mega.log.some(function (l) { return l.t === t && l.type === 'buy' && l.day >= x.entryDay && /^Buy-back/.test(l.why || ''); })) out.push('Bought again at its low');
-  } else if (x.ph === 'gen') {
-    var w = waiting().some(function (a) { return a.t === t; });
-    var al = D.res.alerts.filter(function (a) { return a && a.t === t; }).pop();
-    out.push((al && al.paid === false ? 'Extra buys done (the last one skipped: no cash)' : 'All ' + c.maxSteps + ' extra buys made') + ' · ' + (w ? 'waiting for your decision on Today' : 'Mega Dip has stopped buying it'));
-  }
-  return out.join(' · ');
-}
-function holdCard(p, o) {
-  var t = o.t, q = o.q, g = fin(o.val) ? o.val - q.cost : null, f = flagNow(t);
-  // Generational never buys by itself, so a scary headline is a warning (with the link), not a pause.
-  var st = p === 'mega' ? esc(megaStatus(t)) : '';
-  var warn = p === 'gen' && f ? '<div class="pause"><p>News warning: a headline mentions “' + esc(f.word || 'danger words') + '”.</p>' + (f.h ? ext(f.u, esc(f.h), 'nm') : '') + '</div>' : '';
-  var l2 = '<p class="l2">Put in ' + amt(q.cost) + ' · ' + (fin(g) ? changeHtml(g, q.cost) : '<span class="zero">no price right now</span>') + '</p>';
-  var sell = '<button class="btn sm" data-act="sell" data-p="' + p + '" data-t="' + esc(t) + '"' + (fin(o.now) ? '' : ' disabled') + ' aria-label="Sell ' + esc(t) + '">Sell…</button>';
-  return '<article class="card hold"><p class="l1"><span class="t">' + esc(t) + '</span> <span class="n">' + esc(shortName(nameOf(t))) + '</span> <span class="v">' + (fin(o.val) ? money(o.val) : 'No price') + '</span></p>' +
-    (st ? l2 + '<div class="foot"><p class="l3">' + st + '</p>' + sell + '</div>' : '<div class="foot c">' + l2 + sell + '</div>') + warn + '</article>';
-}
-
-/* ---------- Companies ---------- */
-var FIN = /^(Banking|Financial Services|Insurance)$/;
-function buildCompanies() {
-  var R = D.res, s = (D.info && D.info.s) || {};
-  CO = Object.keys(s).sort().map(function (t) {
-    var x = s[t] || {}, sf = (R && R.saf[t]) || { status: 'unk', checks: [] };
-    return { t: t, x: x, sf: sf, d: R && R.last ? R.dropFromHigh(t) : null, fl: flagNow(t), q: (t + ' ' + (x.n || '')).toLowerCase() };
-  });
-  CO_COUNTS = { safe: 0, out: 0, unk: 0, pause: 0, live: 0 };
-  CO.forEach(function (r) { if (!r.x.gone) CO_COUNTS.live++; if (r.sf.status === 'safe' && !r.x.gone) CO_COUNTS.safe++; else if (r.sf.status === 'out') CO_COUNTS.out++; else if (r.sf.status === 'unk') CO_COUNTS.unk++; if (r.fl) CO_COUNTS.pause++; });
-}
-function coList() {
-  var q = ui.coQuery.trim().toLowerCase(), f = ui.coFilter, rows, note;
-  if (q) {
-    rows = CO.filter(function (r) { return r.q.indexOf(q) >= 0; }).sort(function (a, b) {
-      var sa = a.t.toLowerCase() === q ? 0 : a.t.toLowerCase().indexOf(q) === 0 ? 1 : 2, sb = b.t.toLowerCase() === q ? 0 : b.t.toLowerCase().indexOf(q) === 0 ? 1 : 2;
-      return sa - sb || (a.t < b.t ? -1 : 1);
-    });
-    note = rows.length ? plural(rows.length, 'company', 'companies') + (rows.length === 1 ? ' matches “' : ' match “') + esc(ui.coQuery.trim()) + '”' : 'No company matches “' + esc(ui.coQuery.trim()) + '”.';
-  } else if (f === 'drops') {
-    rows = CO.filter(function (r) { return r.sf.status === 'safe' && !r.x.gone && fin(r.d); }).sort(function (a, b) { return a.d - b.d; }).slice(0, 25);
-    note = rows.length ? 'The ' + rows.length + ' safe companies furthest below their ' + D.cfg.window + '-day high.'
-      : !(D.res && D.res.last) ? 'No prices yet, so there are no drops to show.'
-      : 'Drops appear after a few days of prices. To load a year of price history now, see More ▸ Data.';
-  } else {
-    rows = CO.filter(function (r) { return f === 'pause' ? !!r.fl : f === 'safe' ? r.sf.status === 'safe' && !r.x.gone : r.sf.status === f; });
-    note = { safe: 'Companies Mega Dip may buy.', out: 'Companies that fail at least one safety check.', unk: 'Companies missing a number the safety checks need.', pause: 'Companies whose automatic buys are paused because of a headline.' }[f];
-    if (!rows.length) note += ' None right now.';
-  }
-  var shown = rows.slice(0, ui.coLimit);
-  var h = '<p class="small" style="margin-bottom:10px">' + note + '</p>';
-  if (shown.length) h += '<div class="rows">' + shown.map(coRow).join('') + '</div>';
-  if (rows.length > shown.length) h += '<button class="btn block more-btn" data-act="comore">Show more (' + (rows.length - shown.length) + ' more)</button>';
+function openPassed() { var R = D.res, ny = nyNow(), fill = R && R.last ? nextOpen(R.last) : null; return !!fill && (fill < ny.day || (fill === ny.day && ny.mins >= 570)); }
+function ordersHtml() {
+  var R = D.res, O = R.orders || [], fill = nextOpen(R.last), ptd = ptToday(), past = openPassed(), st = past ? '' : alertState();
+  var h = '<h3 class="sh">' + (past ? 'Orders for the open on ' + esc(wday(fill)) : 'Orders for the next open') + '</h3>';
+  if (!O.length) return h + '<div class="card"><p class="strong">' + (st === 'waiting' ? 'No orders so far.' : R.last === ptd ? 'No orders tonight. Nothing to do.' : 'No orders for ' + esc(wday(fill)) + '. Nothing to do.') + '</p>' +
+    '<p class="calm">' + (st === 'waiting' ? 'Some closing prices are still missing, so this may change. A backup check runs later.' : 'Next check after the ' + closePT(fill) + ' close on ' + esc(wday(fill)) + '.') + '</p></div>';
+  var how = past ? 'The open on ' + wday(fill) + ' has passed, but its opening prices have not come in yet, so these are not marked as filled.'
+    : st === 'waiting' ? 'Some closing prices are still missing, so these orders may change. Wait for the GitHub alert before placing them.'
+    : st === 'update' ? 'These orders changed after the GitHub alert, and more closing prices may still come in. Wait for the “Updated orders” alert before changing anything.'
+    : fill === ptd ? 'Place now as market orders. They fill at the ' + OPEN_PT + ' open today.'
+    : 'Place after 3 PM PT as market orders. They fill at the ' + OPEN_PT + ' open on ' + wday(fill) + '.';
+  h += '<div class="card orders"><p class="lead">' + esc(how) + '</p><ul class="olist">' + O.map(orderLi).join('') + '</ul>' +
+    '<div class="btns"><button class="btn primary" data-act="copy">Copy list</button></div><p class="okmsg" id="copymsg" aria-live="polite">' + esc(ui.copyMsg) + '</p>' +
+    '<textarea id="copytext" class="hide" readonly aria-label="Order list"></textarea>' +
+    '<p class="tiny">Decided on closing prices from ' + esc(wday(R.last)) + '. 1 credit = ' + money0(R.credit) + ' practice money.</p></div>';
   return h;
 }
-function coRow(r) {
-  var id = 'co:' + r.t, st = r.fl ? ['paused', 'Paused'] : r.sf.status === 'safe' ? ['safe', 'Passes'] : r.sf.status === 'out' ? ['out', r.x.gone ? 'Removed' : 'Fails'] : ['unk', 'Missing data'];
-  return '<details class="co" data-id="' + esc(id) + '"' + openAttr(id) + '><summary><div class="l"><p class="l1"><b>' + esc(r.t) + '</b> <span class="n">' + esc(shortName(r.x.n || r.t)) + '</span></p><p class="ind">' + esc(r.x.ind || 'Industry unknown') + '</p></div>' +
-    '<div class="r"><p class="d' + (fin(r.d) && r.d <= -1 ? '' : ' zero') + '">' + (fin(r.d) ? pct1(r.d) : '—') + '</p><p class="s"><span class="sd ' + st[0] + '" aria-hidden="true"></span>' + st[1] + '</p></div><span class="chev" aria-hidden="true"></span></summary>' +
-    '<div class="row-body">' + (ui.open[id] ? coBody(r) : '') + '</div></details>';
-}
-function coBody(r) {
-  var c = D.cfg, x = r.x, R = D.res, cut = R ? R.saf.cut : null, now = R && R.last ? R.priceOn(r.t) : null, h = '';
-  h += '<p class="nm strong">' + esc(x.n || r.t) + '</p>';
-  if (fin(now)) h += '<p>Now ' + money(now) + (fin(r.d) ? ' · ' + (r.d < 0 ? Math.abs(r.d).toFixed(1) + '% below' : r.d > 0 ? r.d.toFixed(1) + '% above' : 'at') + ' its ' + c.window + '-day high' : '') + '</p>';
-  var get = function (k) { var z = (r.sf.checks || []).filter(function (q) { return q.k === k; })[0]; return z ? z.ok : null; };
-  var li = function (ok, txt) { return '<li><span class="m ' + (ok === true ? 'ok' : ok === false ? 'no' : 'q') + '" aria-label="' + (ok === true ? 'Passes' : ok === false ? 'Fails' : 'Unknown') + '">' + (ok === true ? '✓' : ok === false ? '✗' : '?') + '</span><span>' + txt + '</span></li>'; };
-  var items = [];
-  items.push(li(get('Index'), x.gone ? 'No longer in the S&amp;P 500' : 'In the S&amp;P 500'));
-  var so = get('Size');
-  items.push(li(so, !fin(x.cap) ? 'Size unknown (no number yet)' : cut == null ? 'Size ' + fmtCap(x.cap) + ' (no cutoff yet)' : so ? 'Big enough: ' + fmtCap(x.cap) + ', the cutoff is ' + fmtCap(cut) : 'Too small: ' + fmtCap(x.cap) + ', the cutoff is ' + fmtCap(cut)));
-  var po = get('Profit');
-  items.push(li(po, !c.needProfit ? 'Profit check not used' : !fin(x.pm) ? 'Profit unknown (no number yet)' : po ? 'Profitable: ' + x.pm.toFixed(1) + '% margin' : 'Not profitable: ' + pct1(x.pm) + ' margin'));
-  if (c.maxDE != null) { var de = get('Debt'); items.push(li(de, !fin(x.de) ? 'Debt unknown' : (de ? 'Debt ' : 'Too much debt: ') + x.de.toFixed(1) + '× what it owns (limit ' + c.maxDE + '×)')); }
-  var io = get('Interest'), need = x.ind === 'Utilities' && c.minCovUtility != null ? c.minCovUtility : c.minCov, it;
-  if (FIN.test(x.ind || '')) it = 'Interest check not used for banks, insurers and other financial firms';
-  else if (!fin(x.cov) || x.cov < 0) it = !fin(x.pm) ? 'Interest unknown (no number yet)' : x.pm > 0 ? (fin(x.cov) ? 'Earns more interest than it pays' : 'No interest payments reported (little or no debt)') : 'Not profitable, so it can\'t cover its interest';
-  else {
-    // A failing value must never round up to the bar it misses ("only 2×; it needs 2×").
-    var cx = fmtX(x.cov); if (!io && need != null && +cx.replace(/,/g, '') >= need) cx = (Math.floor(x.cov * 100) / 100).toFixed(2);
-    it = io ? 'Earns ' + cx + '× its interest payments' : 'Earns only ' + cx + '× its interest payments; it needs ' + need + '×';
-  }
-  items.push(li(io, it));
-  h += '<ul class="checks">' + items.join('') + '</ul>';
-  if (R && R.blocked.some(function (b) { return b && b.t === r.t && b.kind === 'split'; })) h += '<p class="small">This looks like a stock split, so Mega Dip ignores it for now.</p>';
-  h += pauseHtml(r.t);
-  var m = R && R.P.mega.pos[r.t], g = R && R.P.gen.pos[r.t];
-  if (m || g) h += '<p class="small">' + [m ? 'Mega Dip owns ' + money0(m.cost) + ' of it' : '', g ? 'Generational owns ' + money0(g.cost) + ' of it' : ''].filter(Boolean).join(' · ') + '.</p>';
+function liveHtml() {
+  var R = D.res, L = D.live, ny = nyNow(), F = R.filledToday || [], P = R.orders || [];
+  var closed = ny.day === L.day ? ny.mins >= closeMins(L.day) : ny.day > L.day;
+  var openLbl = L.day === ptToday() ? 'today\'s open' : 'the open on ' + wday(L.day);
+  var h = '<h3 class="sh">Next orders</h3><div class="card"><p class="strong">Nothing to do right now.</p><p class="calm">' +
+    (closed ? 'Closing prices are on the way. The orders usually come about ' + alertPT(L.day) + '.' : 'Next orders after the ' + closePT(L.day) + ' close (alert about ' + alertPT(L.day) + ').') + '</p></div>';
+  h += '<h3 class="sh">Filled at ' + esc(openLbl) + '</h3>';
+  if (F.length) h += '<div class="rows">' + F.map(function (l) { return '<p class="rowx"><span class="line">' + logLine(l) + '</span></p>'; }).join('') + '</div>';
+  else if (!P.length) h += '<div class="card"><p class="calm">No orders were due at ' + esc(openLbl) + '.</p></div>';
+  if (P.length) h += '<div class="card" style="margin-top:12px"><p class="strong">Waiting for an opening price</p><ul class="olist">' + P.map(orderLi).join('') + '</ul><p class="small">These count once the opening price comes in.</p></div>';
   return h;
 }
-function renderCompanies() {
-  var R = D.res, cut = R.saf.cut, up = D.info.updated ? new Date(D.info.updated) : null;
-  var line = [cut != null ? 'Size cutoff ' + fmtCap(cut) : 'No size cutoff yet', up && !isNaN(up) ? 'Safety numbers updated ' + localDay(up) : ''].filter(Boolean).join(' · ');
-  var h = '<h2 class="title">Companies</h2>';
-  if (!CO.length) { $('#p-companies').innerHTML = h + '<div class="card"><p class="calm">No company data yet. It fills in after the first evening check.</p></div>'; return; }
-  h += '<p class="small">' + esc(line) + '</p>';
-  h += '<div class="cosearch"><input type="search" id="coq" placeholder="Search ' + CO_COUNTS.live + ' companies" aria-label="Search companies by ticker or name" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(ui.coQuery) + '"></div>';
-  var chip = function (k, label, n) { return '<button class="chip" data-act="chip" data-f="' + k + '" aria-pressed="' + (!ui.coQuery.trim() && ui.coFilter === k) + '">' + label + (n != null ? ' <span class="c">' + n + '</span>' : '') + '</button>'; };
-  h += '<div class="chips" role="group" aria-label="Show">' + chip('drops', 'Biggest drops') + chip('safe', 'Passes', CO_COUNTS.safe) + chip('out', 'Fails', CO_COUNTS.out) + chip('unk', 'Missing data', CO_COUNTS.unk) + chip('pause', 'Paused', CO_COUNTS.pause) + '</div>';
-  h += '<div id="colist">' + coList() + '</div>';
-  $('#p-companies').innerHTML = h;
+
+/* ---------- Portfolio ---------- */
+function renderPortfolio() {
+  var R = D.res, r = R.rules, sc = R.startCash, spy = spyNow(), held = Object.keys(R.pos || {});
+  var h = '<h2 class="title">Portfolio</h2>';
+  h += '<div class="card sum"><p class="lbl">Practice value</p><p class="bigval">' + money(R.value) + '</p><p>' + changeHtml(R.value - sc, sc) + ' since the start</p>' +
+    (fin(spy) ? '<p class="small">SPY since the start: ' + pctSpan(spy / sc * 100 - 100) + ' (' + money0(sc) + ' in SPY would be ' + money0(spy) + ')</p>' : '') +
+    '<p class="small">Cash ' + money(R.cash) + ' · ' + held.length + ' of ' + r.slots + ' stocks</p></div>';
+  h += chartHtml();
+  var list = held.map(function (t) { return { t: t, q: R.pos[t] }; }).sort(function (a, b) { return (b.q.value || 0) - (a.q.value || 0) || (a.t < b.t ? -1 : 1); });
+  h += '<h3 class="sh">Holdings' + (list.length ? ' (' + list.length + ')' : '') + '</h3>';
+  if (!list.length) h += '<div class="card"><p class="empty">' + emptyHold() + '</p></div>';
+  else h += '<div class="stack">' + list.map(holdCard).join('') + '</div>';
+  h += statsHtml() + historyHtml();
+  $('#p-portfolio').innerHTML = h;
+  drawRead();
 }
-function refreshCoList() { var el = $('#colist'); if (el) el.innerHTML = coList(); document.querySelectorAll('.chip').forEach(function (b) { b.setAttribute('aria-pressed', String(!ui.coQuery.trim() && ui.coFilter === b.dataset.f)); }); }
+// No stocks held: before the start, before the first buys fill, or all in cash.
+function emptyHold() {
+  var R = D.res, buys = (R.orders || []).some(function (o) { return o.type === 'buy'; });
+  if (!R.started) { var s = R.start; return DAYRE.test(s || '') ? 'Nothing yet. The first decision is at the close on ' + esc(wday(isTradingDay(s) ? s : nextOpen(s))) + '.' : 'Nothing yet.'; }
+  if (buys && !liveDay()) return 'No stocks right now. The buys on the Today tab fill at the open on ' + esc(wday(nextOpen(R.last))) + '.';
+  return (R.log || []).length ? 'No stocks right now. All practice money is in cash.' : 'Nothing yet. All practice money is in cash.';
+}
+function holdCard(o) {
+  var R = D.res, r = R.rules, t = o.t, q = o.q;
+  var selling = !liveDay() && (R.orders || []).some(function (x) { return x.type === 'sell' && x.t === t; });
+  var plan = selling ? '<b>Sell order for the next open</b>'
+    : fin(q.left) && q.left <= 0 ? 'Sells after the next close (time is up)'
+    : 'Sells at ' + money(q.target) + ' (+' + r.exitGain + '%) or in ' + plural(q.left, 'trading day');
+  return '<article class="card hold"><p class="l1"><span class="t">' + esc(t) + '</span> <span class="n">' + esc(shortName(nameOf(t))) + '</span> <span class="v">' + money(q.value) + '</span></p>' +
+    '<p class="l2">Paid ' + money(q.cost) + ' · ' + changeHtml(q.value - q.cost, q.cost) + '</p>' +
+    '<p class="l3">Now ' + money(q.price) + ' · ' + plan + '</p>' +
+    '<p class="tiny">Bought at the open on ' + esc(wday(q.first)) + ' · held ' + plural(q.held, 'trading day') + '</p></article>';
+}
+function statsHtml() {
+  var R = D.res, S = (R.log || []).filter(function (l) { return l.type === 'sell'; });
+  var h = '<h3 class="sh">Results</h3>';
+  if (!S.length) return h + '<div class="card"><p class="empty">No closed trades yet. Every trade ends within about 4 weeks.</p></div>';
+  var wins = S.filter(function (l) { return l.amount > l.cost; }).length;
+  var profit = S.reduce(function (s, l) { return s + (l.amount - l.cost); }, 0), cost = S.reduce(function (s, l) { return s + l.cost; }, 0);
+  return h + '<div class="tiles"><div class="tile"><span class="lbl">Closed trades</span><span class="val">' + S.length + '</span></div>' +
+    '<div class="tile"><span class="lbl">Won</span><span class="val">' + wins + ' of ' + S.length + ' (' + Math.round(wins / S.length * 100) + '%)</span></div>' +
+    '<div class="tile wide"><span class="lbl">Profit on closed trades</span><span class="val">' + changeHtml(profit, cost) + '</span></div></div>';
+}
+function historyHtml() {
+  var R = D.res, log = (R.log || []).slice().reverse();
+  if (!log.length) return '';
+  var shown = log.slice(0, ui.hist), lastDay = '', h = '<h3 class="sh">Trade history</h3><div class="rows">';
+  shown.forEach(function (l) {
+    if (l.day !== lastDay) { h += '<p class="dayh">' + esc(wday(l.day)) + ' open</p>'; lastDay = l.day; }
+    h += '<p class="rowx"><span class="line">' + logLine(l) + '</span></p>';
+  });
+  h += '</div>';
+  if (log.length > shown.length) h += '<button class="btn block more-btn" data-act="histmore">Show more (' + (log.length - shown.length) + ' more)</button>';
+  return h;
+}
+
+/* ---------- Chart: practice value vs SPY, as % since the start ---------- */
+var CH = { W: 320, H: 170, l: 4, r: 48, t: 10, b: 24 };
+function chartPts() {
+  var R = D.res, sc = R.startCash;
+  return (R.curve || []).filter(function (p) { return p && DAYRE.test(p.day) && fin(p.value); }).map(function (p) {
+    return { day: p.day, me: p.value / sc * 100 - 100, spy: fin(p.spy) ? p.spy / sc * 100 - 100 : null, value: p.value, spyv: p.spy };
+  });
+}
+function chartHtml() {
+  var pts = chartPts(), h = '<h3 class="sh">Practice vs SPY</h3>';
+  if (pts.length < 2) return h + '<div class="card"><p class="calm">The chart fills in after a few closes.</p></div>';
+  var ys = [0]; pts.forEach(function (p) { ys.push(p.me); if (fin(p.spy)) ys.push(p.spy); });
+  var lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys);
+  if (hi - lo < 2) { var mid = (hi + lo) / 2; lo = Math.min(lo, mid - 1); hi = Math.max(hi, mid + 1); }
+  var step = [0.5, 1, 2, 5, 10, 20, 25, 50, 100].filter(function (s) { return (hi - lo) / s <= 4; })[0] || 100;
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  var W = CH.W, Hh = CH.H, n = pts.length;
+  var X = function (i) { return CH.l + (W - CH.l - CH.r) * i / (n - 1); }, Y = function (v) { return CH.t + (Hh - CH.t - CH.b) * (hi - v) / (hi - lo); };
+  CH.X = X; CH.Y = Y; CH.pts = pts;
+  var line = function (k) { var d = '', pen = false; pts.forEach(function (p, i) { if (!fin(p[k])) { pen = false; return; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p[k]).toFixed(1); pen = true; }); return d; };
+  var g = '';
+  for (var v = lo; v <= hi + 1e-9; v += step) {
+    var y = Y(v).toFixed(1), lbl = (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v * 10) / 10) + '%';
+    g += '<line class="' + (Math.abs(v) < 1e-9 ? 'zero' : 'grid') + '" x1="' + CH.l + '" x2="' + (W - CH.r) + '" y1="' + y + '" y2="' + y + '"/><text x="' + (W - CH.r + 6) + '" y="' + y + '" dy="4">' + lbl + '</text>';
+  }
+  g += '<text x="' + CH.l + '" y="' + (Hh - 4) + '">' + esc(plain(fmtDay(pts[0].day))) + '</text><text x="' + (W - CH.r) + '" y="' + (Hh - 4) + '" text-anchor="end">' + esc(plain(fmtDay(pts[n - 1].day))) + '</text>';
+  var last = pts[n - 1];
+  var sw = function (cls) { return '<svg width="22" height="8" aria-hidden="true" class="chart" style="display:inline;width:22px"><line class="' + cls + '" x1="1" x2="21" y1="4" y2="4"/></svg>'; };
+  h += '<div class="card"><div class="legend"><span>' + sw('me') + 'Practice ' + pctSpan(last.me) + '</span>' + (fin(last.spy) ? '<span>' + sw('spy') + 'SPY ' + pctSpan(last.spy) + '</span>' : '') + '</div>' +
+    '<svg class="chart" id="chart" viewBox="0 0 ' + W + ' ' + Hh + '" role="img" aria-label="Practice value ' + esc(plain(sPct(last.me))) + ' since the start, SPY ' + esc(plain(sPct(last.spy))) + '">' + g +
+    '<path class="spy" d="' + line('spy') + '"/><path class="me" d="' + line('me') + '"/>' +
+    '<g id="xh" style="display:none"><line class="xh" y1="' + CH.t + '" y2="' + (Hh - CH.b) + '"/><circle class="dot" r="4" style="fill:var(--mut)" id="xs"/><circle class="dot" r="4" style="fill:var(--ink)" id="xm"/></g></svg>' +
+    '<p class="read" id="chartread" aria-live="polite"></p></div>' +
+    '<p class="small" style="margin-top:8px">The tests suggest results roughly like SPY, with bigger swings. See More ▸ Test results.</p>';
+  return h;
+}
+// The readout under the chart: the touched day, or the latest one.
+function drawRead() {
+  var el = $('#chartread'), pts = CH.pts; if (!el || !pts) return;
+  var i = ui.chartI == null || ui.chartI >= pts.length ? pts.length - 1 : ui.chartI, p = pts[i], g = $('#xh');
+  el.innerHTML = esc(wday(p.day)) + ' close: <span class="nw">Practice ' + money0(p.value) + ' (' + pctSpan(p.me) + ')</span>' + (fin(p.spy) ? ' · <span class="nw">SPY ' + money0(p.spyv) + ' (' + pctSpan(p.spy) + ')</span>' : '');
+  if (!g) return;
+  if (ui.chartI == null) { g.style.display = 'none'; return; }
+  g.style.display = ''; var x = CH.X(i).toFixed(1);
+  g.querySelector('line').setAttribute('x1', x); g.querySelector('line').setAttribute('x2', x);
+  var m = $('#xm'), s = $('#xs');
+  m.setAttribute('cx', x); m.setAttribute('cy', CH.Y(p.me).toFixed(1));
+  if (fin(p.spy)) { s.style.display = ''; s.setAttribute('cx', x); s.setAttribute('cy', CH.Y(p.spy).toFixed(1)); } else s.style.display = 'none';
+}
+function chartPointer(e) {
+  var svg = e.target.closest && e.target.closest('#chart'); if (!svg || !CH.pts) return;
+  var rc = svg.getBoundingClientRect(), xv = (e.clientX - rc.left) / rc.width * CH.W, n = CH.pts.length;
+  ui.chartI = Math.max(0, Math.min(n - 1, Math.round((xv - CH.l) / (CH.W - CH.l - CH.r) * (n - 1))));
+  drawRead();
+}
+
+/* ---------- Watch ---------- */
+function renderWatch() {
+  var R = D.res, r = R.rules, N = R.near || [], at = R.last || lastSaved();
+  var h = '<h2 class="title">Watch</h2>';
+  h += '<div class="wsearch"><input type="search" id="wq" placeholder="Look up a company, like AAPL or Apple" aria-label="Look up an S&amp;P 500 company by ticker or name" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + esc(ui.q) + '"></div><div id="wlist">' + searchList() + '</div>';
+  h += '<h3 class="sh">Closest to a buy</h3><p class="small" style="margin-bottom:10px">Above their ' + r.trendDays + '-day average and 2% to ' + r.dropMin + '% below their ' + r.dropDays + '-day high' + (at ? ' at the ' + esc(wday(at)) + ' close' : '') + '. At ' + r.dropMin + '% below, a stock becomes a buy if a slot is free.</p>';
+  h += N.length ? '<div class="rows">' + N.map(nearRow).join('') + '</div>' : '<div class="card"><p class="calm">None right now.</p></div>';
+  $('#p-watch').innerHTML = h;
+}
+function nearRow(n) {
+  var id = 'n:' + n.t, r = D.res.rules, high = fin(n.close) && fin(n.drop) ? n.close / (1 + n.drop / 100) : null, at = high ? high * (1 - r.dropMin / 100) : null;
+  return '<details class="co" data-id="' + esc(id) + '" data-t="' + esc(n.t) + '"' + (ui.open[id] ? ' open' : '') + '><summary><div class="l"><p class="l1"><b>' + esc(n.t) + '</b> <span class="n">' + esc(shortName(nameOf(n.t))) + '</span></p>' +
+    '<p class="ind">' + (at ? 'Buys at ' + money(at) + ' or lower' : 'Close ' + money(n.close)) + '</p></div>' +
+    '<div class="r"><p class="d">' + pct1(n.drop) + '</p><p class="s">vs 5-day high</p></div><span class="chev" aria-hidden="true"></span></summary><div class="row-body">' + (ui.open[id] ? lookHtml(n.t) : '') + '</div></details>';
+}
+function searchList() {
+  var q = ui.q.trim().toLowerCase();
+  if (!q) return '';
+  var rank = function (r) { var t = r.t.toLowerCase(); return t === q ? 0 : t.indexOf(q) === 0 ? 1 : r.n.toLowerCase().indexOf(q) === 0 ? 2 : 3; };
+  var rows = U.filter(function (r) { return r.q.indexOf(q) >= 0; }).sort(function (a, b) { return rank(a) - rank(b) || (a.t < b.t ? -1 : 1); });
+  if (!rows.length) return '<p class="small">No S&amp;P 500 company matches “' + esc(ui.q.trim()) + '”.</p>';
+  var shown = rows.slice(0, 20), one = rows.length === 1 || rank(rows[0]) === 0;
+  return '<div class="rows">' + shown.map(function (r, i) {
+    var id = 's:' + r.t, open = ui.open[id] != null ? ui.open[id] : (one && i === 0);
+    return '<details class="co" data-id="' + esc(id) + '" data-t="' + esc(r.t) + '"' + (open ? ' open' : '') + '><summary><div class="l"><p class="l1"><b>' + esc(r.t) + '</b> <span class="n">' + esc(shortName(r.n || r.t)) + '</span></p></div><span class="chev" aria-hidden="true"></span></summary><div class="row-body">' + (open ? lookHtml(r.t) : '') + '</div></details>';
+  }).join('') + '</div>' + (rows.length > shown.length ? '<p class="small" style="margin-top:8px">' + (rows.length - shown.length) + ' more. Type more letters to narrow it down.</p>' : '');
+}
+function lookHtml(t) {
+  var R = D.res, r = R.rules, x = null;
+  try { x = R.look(t); } catch (e) { x = null; }
+  if (!x) return '<p class="calm">No recent prices for ' + esc(t) + '.</p>';
+  var h = '<p class="nm strong">' + esc(nameOf(t)) + '</p>';
+  var sig = x.signal === 'buy' ? 'Buy order for the next open' : x.signal === 'sell' ? 'Sell order for the next open' : x.held ? 'In the practice portfolio' : '';
+  if (sig) h += '<p><span class="sig">' + esc(sig) + '</span></p>';
+  // The engine writes plain dates and ASCII minus signs; show them like the rest of the page.
+  if (x.why) h += '<p>' + esc(String(x.why).replace(/\d{4}-\d{2}-\d{2}/g, function (d) { return wday(d) || d; }).replace(/(^|[\s(])-(?=\d)/g, '$1' + MINUS)) + '</p>';
+  var f = [], at = x.day || R.last || lastSaved();
+  if (fin(x.close)) f.push('Close ' + money(x.close) + (at ? ' on ' + wday(at) : ''));
+  if (fin(x.avg)) f.push(r.trendDays + '-day average ' + money(x.avg) + (fin(x.close) ? ' · ' + pctAbs((x.close / x.avg - 1) * 100) + (x.close > x.avg ? ' above' : ' below') : ''));
+  if (fin(x.high)) f.push(r.dropDays + '-day high ' + money(x.high) + (fin(x.drop) ? ' · ' + (x.drop < 0 ? pctAbs(x.drop) + ' below it' : 'at or above it') : ''));
+  if (fin(x.ret5)) f.push('Change over ' + r.rankDays + ' days ' + sPct(x.ret5));
+  if (f.length) h += '<ul class="facts">' + f.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>';
+  return h;
+}
+function refreshWatchList() { var el = $('#wlist'); if (el) el.innerHTML = searchList(); }
 
 /* ---------- More ---------- */
 function sec(id, title, sub, inner, openDefault) {
   var open = ui.open[id] != null ? ui.open[id] : openDefault;
   return '<details class="sec" data-id="' + id + '"' + (open ? ' open' : '') + '><summary><span class="st"><h3>' + title + '</h3>' + (sub ? '<span>' + sub + '</span>' : '') + '</span><span class="chev" aria-hidden="true"></span></summary><div class="inner">' + inner + '</div></details>';
 }
-function rulesHtml() {
-  var c = D.cfg, cr = function (n) { return money0(n * c.credit); }, R = D.res;
-  var deep = Math.round((1 - (1 - c.entryDrop / 100) * Math.pow(1 - c.step / 100, c.maxSteps)) * 100);
-  var ul = function (a) { return '<ul>' + a.filter(Boolean).map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>'; };
-  var rule = function (id, t, s, a) { return '<details class="rule" data-id="' + id + '"' + openAttr(id) + '><summary><span class="st"><b>' + t + '</b><span>' + s + '</span></span><span class="chev" aria-hidden="true"></span></summary>' + ul(a) + '</details>'; };
-  var cut = R && R.saf.cut != null ? ' (right now, smaller than ' + fmtCap(R.saf.cut) + ')' : '';
-  return rule('r-safe', 'Safety filter', 'Which companies Mega Dip may buy', [
-    'Only companies in the S&amp;P 500.',
-    c.smallPct ? 'Skips the smallest ' + c.smallPct + '% by company size' + cut + '.' : '',
-    c.needProfit ? 'Must have made a profit over the past 12 months.' : '',
-    'Must earn at least ' + c.minCov + '× what it pays in interest' + (c.minCovUtility != null ? ' (' + c.minCovUtility + '× for utilities, which normally run lower)' : '') + '. Banks, insurers and other financial firms skip this check, since borrowing and lending is their business. A profitable company that earns more interest than it pays, or reports no interest, passes.',
-    c.maxDE != null ? 'Debt no more than ' + c.maxDE + '× what the company owns.' : '',
-    'Companies missing size or profit numbers are not bought.',
-    'The numbers are refreshed once a week. Each day\'s verdict is saved, so a refresh never changes past buys.'
-  ]) + rule('r-mega', 'Mega Dip (automatic)', 'Buys by itself with ' + money0(c.startCash.mega) + ' of practice money', [
-    'Prices are checked every 15 minutes while the US market is open, and once more after the close. A buy happens at the price seen at that check.',
-    'First buy: ' + cr(c.entryCredits) + ' when a safe company is ' + c.entryDrop + '% or more below its highest close of the past ' + c.window + ' trading days.',
-    c.avgDays ? 'Spike check: it must also be at least ' + (c.belowAvg || 0) + '% below its average close of the past ' + c.avgDays + ' trading days, so a stock that is only giving back a recent jump is not bought.' : '',
-    'Not bought if the whole market (the S&amp;P 500) fell ' + c.mktMax + '% or more too, or if most companies in its industry fell ' + c.indMax + '% or more too. Then the drop is about the market or the industry, not the company.',
-    'Extra buys: ' + cr(c.stepCredits) + ' each time it falls another ' + c.step + '% below the last buy, up to ' + c.maxSteps + ' extra buys.',
-    'Buy-back: if it climbs ' + c.recover + '% above its lowest buy and then falls back to that price, it buys ' + cr(c.reCredits) + ' again. Extra buys after that are ' + cr(c.reStepCredits) + '.',
-    'After all ' + c.maxSteps + ' extra buys (about ' + deep + '% below its high) it stops buying and the stock becomes a Generational alert.',
-    'News pause: headlines with words like bankruptcy, Chapter 11, fraud charges, going concern or delisting pause automatic buys for ' + (c.flagDays || 30) + ' days. If you own the stock, GitHub opens an issue to warn you.',
-    'Stock splits: a price move that looks like a split is ignored. Once the split is confirmed, earlier prices are adjusted so it does not look like a crash.',
-    'If there is not enough cash left, the buy is skipped. A skipped extra buy still counts toward the ' + c.maxSteps + '.',
-    'You decide when to sell. After you sell, Mega Dip won\'t buy that stock again for ' + c.window + ' trading days, then it starts fresh.'
-  ]) + rule('r-gen', 'Generational (you decide)', 'Only buys when you say so', [
-    'When a stock uses all ' + c.maxSteps + ' Mega Dip extra buys, it appears on Today, and GitHub opens an issue that notifies you.',
-    'Read its headlines, then buy (suggested ' + cr(c.genCredits) + ', any amount in steps of ' + money0(c.credit) + ') or pass.',
-    'Starting cash: ' + money0(c.startCash.gen) + '.',
-    'Your own buys and sells count at the price shown when you tap.',
-    'Selling is always your decision, in both portfolios.'
-  ]) + '<p class="small">To change a rule, ask Claude.</p>';
-}
+var ul = function (a) { return '<ul class="list">' + a.filter(Boolean).map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>'; };
 function renderMore() {
-  var R = D.res, c = D.cfg, n = syncCount(), h = '<h2 class="title">More</h2><div class="stack">';
-  // 1. Sync: the summary says the status, the body holds the actions.
-  var syncIn = n ? (D.savedKnown ? '' : '<p class="small">Could not check which decisions GitHub already has, so tap Save to GitHub to be safe.</p>') + saveRow('how-more')
-    : D.savedKnown ? '<p class="small">Nothing to do. Decisions you make here wait on this phone until you tap Save to GitHub.</p>'
-    : '<p class="small">Could not check GitHub for saved decisions right now. This phone holds no unsaved decisions. It tries again every few minutes.</p>';
-  h += sec('m-sync', 'Sync status', n ? plural(n, 'decision') + (D.savedKnown ? ' not saved to GitHub yet' : ' on this phone may not be saved yet') : D.savedKnown ? 'All decisions saved to GitHub ✓' : 'Could not check GitHub right now', syncIn, !!n);
-  // 2. Data
-  var lc = lastCheck(), pd = D.prices && D.prices.dates ? D.prices.dates.filter(function (d) { return DAYRE.test(d); }) : [];
-  var today = todayNY(), o = nyInstant(today, '09:30'), cl = nyInstant(today, closeMins(today) === 780 ? '13:00' : '16:00');
-  var facts = [];
-  facts.push(pd.length ? 'Daily prices from ' + esc(dayYear(pd[0])) + ' to ' + esc(dayYear(pd[pd.length - 1])) + ' · ' + plural(pd.length, 'day') : 'No daily prices saved yet');
-  facts.push('Market hours on your clock: <span class="nw">' + esc(localTime(o)) + ' – ' + esc(localTime(cl)) + '</span>' + (isTradingDay(today) ? '' : ' (closed today)'));
-  var up = D.info.updated ? new Date(D.info.updated) : null;
-  if (up && !isNaN(up)) facts.push('Safety numbers updated ' + esc(localDay(up)));
-  var dataIn = '<ul class="facts">' + facts.map(function (f) { return '<li>' + f + '</li>'; }).join('') + '</ul>' +
-    '<p class="strong">Load a year of price history</p><p class="small">On GitHub open Actions ▸ Download price history ▸ Run workflow ▸ Run workflow. Best on a weekend. Takes about 10 minutes.</p>' +
-    '<a class="btn block" href="' + esc(gh('/actions/workflows/backfill-history.yml')) + '" target="_blank" rel="noopener noreferrer">Open the Download price history page</a>';
-  h += sec('m-data', 'Data', lc ? 'Latest check: ' + esc(lastCheckText()) : 'No checks yet', dataIn, false);
-  // 3. Rules
-  h += sec('m-rules', 'How the rules work', 'Safety filter, Mega Dip and Generational', '<div class="stack">' + rulesHtml() + '</div>', false);
-  // 4. Appearance
+  var R = D.res, r = R.rules, cr = money0(R.credit), sc = R.startCash, h = '<h2 class="title">More</h2><div class="stack">';
+  var part = r.slots === 10 ? 'one tenth' : '1/' + r.slots;
+  h += sec('m-rules', 'The rules', 'Pullback Bounce, fully automatic', ul([
+    'Every trading day after the 1 PM PT close, Dip Radar looks at the closing prices of the S&amp;P 500 stocks.',
+    '<b>Sell</b> all of a stock when it closes ' + r.exitGain + '% or more above the average price paid, or after ' + r.maxDays + ' trading days (about 4 weeks).',
+    '<b>Buy</b> a stock when its close is above its ' + r.trendDays + '-day average and ' + r.dropMin + '% or more below its highest close of the ' + r.dropDays + ' trading days before.',
+    'If more stocks qualify, the ones that fell most over the last ' + r.rankDays + ' days go first.',
+    'At most ' + r.slots + ' stocks at a time, and at most ' + r.maxNew + ' new buys a day.',
+    'Each buy is about ' + part + ' of the practice value, counted in credits.',
+    'Orders fill at the next ' + OPEN_PT + ' open. Sells first, then buys.',
+    'No stop-loss, no news checks, no extra buys, nothing to decide.',
+    'A price jump that looks like a stock split is ignored until the split is confirmed.',
+    'Started with ' + money0(sc) + ' of practice money. First decision at the close on ' + esc(dayYear(R.start)) + '.'
+  ]) + '<p class="small">To change a rule, ask Claude.</p>', true);
+  h += sec('m-alerts', 'Alerts', 'A GitHub notification after the close', ul([
+    'After each close, about 1:30 PM PT, GitHub sends you a notification in the GitHub app with the orders.',
+    'Place them after 3 PM PT as market orders. They fill at the next ' + OPEN_PT + ' open.',
+    'No orders means no notification.',
+    'If late prices change the orders, you get one “Updated orders” notification that says what to cancel and what is new.',
+    'The same orders are on the Today tab.'
+  ]) + '<a class="btn block" href="' + esc(gh('/issues')) + '" target="_blank" rel="noopener noreferrer">Open the alerts on GitHub</a>', false);
+  h += sec('m-results', 'Test results', 'Honest numbers from 10 years of tests',
+    '<p class="guide">Expect results roughly like the S&amp;P 500 (SPY), with bigger swings. It is a disciplined system, not a proven edge. Practice first.</p>' +
+    '<p class="strong">On today’s S&amp;P 500 stocks</p>' + ul([
+      '2022 to Nov 2026: +23.3% a year (SPY +10.5%)',
+      '10 years: +29.3% a year (SPY +14.5%)',
+      'Worst drop: −28% (SPY −34%)',
+      'About 6-7 orders a week. A typical stock is held 3 weeks. 2 of 3 trades make money.'
+    ]) +
+    '<p class="strong">Corrected for stocks that joined the S&amp;P 500 later</p><p class="small">The tests above only use companies in the S&amp;P 500 today, and some of the best trades were in stocks that joined later because they had soared. Leaving those out:</p>' + ul([
+      '2022 to 2026: about 10.1% a year, about the same as SPY (10.5%)',
+      '10 years: about 16% a year (SPY 14.5%), with a deeper worst drop (−37%)',
+      'Random picks with the same sell rules did about as well.'
+    ]) + '<p>It still beat the old Dip Radar rules on equal terms, and every trade ends within about 4 weeks.</p>', false);
+  var m = myCredit();
+  h += sec('m-credit', 'Credits', m ? 'Your credit size: ' + money(m) : '1 credit = ' + cr + ' practice money',
+    ul([
+      '1 credit = ' + cr + ' practice money (' + (Math.round(R.credit / sc * 1000) / 10) + '% of the ' + money0(sc) + ' start).',
+      'Each buy is about ' + part + ' of the practice value, so about ' + Math.round(sc / r.slots / R.credit) + ' credits at the start. It grows or shrinks with the account.',
+      '“Sell all” means sell every share of that stock.'
+    ]) +
+    '<label for="mycredit" class="strong" style="display:block">My credit size ($)</label>' +
+    '<p class="small" style="margin-top:4px">Optional. To copy the orders with your own money, set what 1 credit is for you. Buy orders then show “≈ $X for you”. Saved on this phone only.</p>' +
+    '<div class="money-in"><span aria-hidden="true">$</span><input id="mycredit" inputmode="decimal" autocomplete="off" placeholder="' + R.credit + '" value="' + (m ? esc(String(m)) : '') + '" aria-describedby="mymsg"></div>' +
+    '<div class="btns"><button class="btn primary" data-act="mysave">Save</button>' + (m ? '<button class="btn" data-act="myclear">Clear</button>' : '') + '</div>' +
+    '<p class="okmsg" id="mymsg" aria-live="polite">' + esc(ui.myMsg) + '</p>', false);
+  // Data freshness
+  var ls = lastSaved(), pd = D.prices.dates, st = D.status || {}, sc2 = isObj(st.close) ? st.close : {}, sl = isObj(st.live) ? st.live : {}, today = ptToday(), facts = [];
+  facts.push(ls ? 'Closing prices saved up to ' + esc(dayYear(ls)) + ' (' + plural(pd.length, 'day') + ')' : 'No closing prices saved yet');
+  if (ptWhen(sc2.checked)) facts.push('Last closing check: ' + esc(ptWhen(sc2.checked)) + (fin(sc2.filled) && sc2.filled < 1 ? ' · ' + Math.floor(sc2.filled * 100) + '% of stocks' : ''));
+  var lc = ptWhen(sl.checked) || (D.live ? ptWhen(D.live.checked) : '');
+  if (lc) facts.push('Last live check: ' + esc(lc));
+  facts.push('Market hours: ' + OPEN_PT + ' to ' + (isTradingDay(today) ? closePT(today).replace(/ PT$/, '') : '1 PM') + ' PT on trading days' + (isTradingDay(today) ? '' : ' (closed today)'));
+  h += sec('m-data', 'Data', ls ? 'Closing prices from ' + esc(wday(ls)) : 'No prices yet', '<ul class="facts">' + facts.map(function (f) { return '<li>' + f + '</li>'; }).join('') + '</ul>', false);
   var th = store.get('theme', 'auto'); th = th === 'light' || th === 'dark' ? th : 'auto';
   var tb = function (k, l) { return '<button data-act="theme" data-v="' + k + '" aria-pressed="' + (th === k) + '">' + l + '</button>'; };
   h += sec('m-look', 'Appearance', th === 'auto' ? 'Matches your phone' : th === 'light' ? 'Light' : 'Dark', '<div class="seg seg3" role="group" aria-label="Appearance">' + tb('auto', 'Match phone') + tb('light', 'Light') + tb('dark', 'Dark') + '</div>', false);
-  // 5. Backup
-  var bs = events.length, ps = Object.keys(passed).filter(function (k) { return passed[k] === 'passed'; }).length;
-  var bk = '<p>This phone holds ' + plural(bs + ps, 'decision') + ' (' + bs + ' ' + (bs === 1 ? 'buy or sell' : 'buys or sells') + ', ' + plural(ps, 'pass', 'passes') + ').</p>' +
-    '<p class="small">Decisions saved to GitHub are already safe. This backup is an extra copy of what this phone holds.</p>' +
-    '<button class="btn block" data-act="bkcopy">Copy backup</button><p class="okmsg" id="bkmsg" aria-live="polite">' + esc(ui.backupMsg) + '</p>' +
-    '<textarea id="bktext" readonly class="hide" aria-label="Backup text"></textarea>';
-  bk += ui.restoreOpen ? '<label for="rstext" class="strong" style="display:block">Paste a backup here</label><textarea id="rstext" autocomplete="off" spellcheck="false">' + esc(ui.restoreText || '') + '</textarea><p class="err" id="rsmsg" aria-live="polite">' + esc(ui.restoreMsg) + '</p><div class="btns"><button class="btn primary" data-act="rscheck">Check and restore</button><button class="btn" data-act="rscancel">Cancel</button></div>'
-    : '<button class="btn block" data-act="rsopen">Restore from backup…</button>';
-  h += sec('m-backup', 'Backup (advanced)', 'Copy or restore the decisions on this phone', bk, false);
   $('#p-more').innerHTML = h + '</div>';
 }
 
@@ -967,25 +785,14 @@ function renderPanel() {
   TABS.forEach(function (t) { $('#p-' + t).classList.toggle('hide', t !== ui.tab); });
   var el = $('#p-' + ui.tab);
   if (!D.res) {
-    if (D.err) el.innerHTML = '<div class="card"><p class="strong">Could not load Dip Radar\'s data.</p><p class="calm">' + (D.err === 'engine' ? 'Part of the site did not load.' : 'The price files could not be read.') + ' Check your internet connection, then try again.</p><button class="btn primary" data-act="retry">Try again</button></div>';
+    if (D.err === 'update') el.innerHTML = '<div class="card"><p class="strong">Dip Radar was just updated.</p><p class="calm">Close it and open it again in a few minutes.</p><button class="btn primary" data-act="retry">Try again</button></div>';
+    else if (D.err) el.innerHTML = '<div class="card"><p class="strong">Could not load Dip Radar\'s data.</p><p class="calm">' + (D.err === 'engine' ? 'Part of the site did not load.' : 'The price files could not be read.') + ' Check your internet connection, then try again.</p><button class="btn primary" data-act="retry">Try again</button></div>';
     else el.innerHTML = '<div class="card loading" aria-busy="true"><p>Loading…</p><div class="bar"></div><div class="bar" style="max-width:200px"></div></div>';
     return;
   }
-  ({ today: renderToday, portfolios: renderPortfolios, companies: renderCompanies, more: renderMore })[ui.tab]();
+  ({ today: renderToday, portfolio: renderPortfolio, watch: renderWatch, more: renderMore })[ui.tab]();
 }
-function render() { ui.pendingRender = false; renderChrome(); renderPanel(); fitLines(); }
-// A row whose time would start a new line (with a stray "·") shows the time on its own muted line.
-function fitLines() {
-  document.querySelectorAll('#main .line').forEach(function (ln) {
-    ln.classList.remove('two');
-    var w = ln.querySelector('.lw .nw'), m = ln.querySelector('.lm'); if (!w || !m || !ln.offsetWidth) return;
-    var r = m.getClientRects(), last = r[r.length - 1];
-    if (last && w.getBoundingClientRect().top > last.top + 2) ln.classList.add('two');
-  });
-}
-var fitT = null;
-window.addEventListener('resize', function () { clearTimeout(fitT); fitT = setTimeout(fitLines, 120); });
-try { document.fonts.ready.then(fitLines); } catch (e) { }
+function render() { ui.pendingRender = false; renderChrome(); renderPanel(); }
 function show(t, noScroll) {
   if (TABS.indexOf(t) < 0) t = 'today';
   var changed = ui.tab !== t; ui.tab = t; store.set('tab', t);
@@ -994,115 +801,28 @@ function show(t, noScroll) {
   if (changed && !noScroll) window.scrollTo(0, 0);
 }
 
-/* ---------- Sheet and toast ---------- */
-var sheetCb = null, sheetReturn = null;
-function openSheet(o) {
-  $('#sheetTitle').textContent = o.title;
-  var b = $('#sheetBody'); b.textContent = o.body || ''; b.hidden = !o.body;
-  var ok = $('#sheetOk'); ok.textContent = o.ok; ok.className = 'btn block ' + (o.danger ? 'danger' : 'primary');
-  sheetCb = o.onOk; sheetReturn = document.activeElement;
-  $('#sheet').hidden = false; document.body.classList.add('noscroll');
-  // A destructive sheet starts on Cancel, so one Enter press never sells or replaces anything.
-  setTimeout(function () { (o.danger ? $('#sheetCancel') : ok).focus(); }, 0);
-}
-function closeSheet() {
-  $('#sheet').hidden = true; document.body.classList.remove('noscroll'); sheetCb = null;
-  if (sheetReturn && document.contains(sheetReturn)) try { sheetReturn.focus(); } catch (e) { }
-  if (ui.pendingRender) render();
-}
-var toastT = null, toastUndo = null;
-function toast(msg, undo) {
-  var el = $('#toast'); clearTimeout(toastT); toastUndo = undo || null;
-  el.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button class="btn sm" data-act="undo">Undo</button>' : '');
-  el.hidden = false; toastT = setTimeout(hideToast, 10000);
-}
-function hideToast() { $('#toast').hidden = true; toastUndo = null; }
-
-/* ---------- Decisions ---------- */
-function decide(ev, pk, pv, msg) {
-  var had = pk && Object.prototype.hasOwnProperty.call(passed, pk), prev = had ? passed[pk] : undefined;
-  if (ev) events.push(ev);
-  if (pk) passed[pk] = pv;
-  var ok = persist();
-  compute(); render();
-  toast(ok ? msg + ' Save to GitHub so the automatic checks know.' : msg + ' This phone could not store it, so save to GitHub now.', function () {
-    if (ev && D.saved.events.some(function (e) { return evKey(e) === evKey(ev); })) return toast('It is already saved to GitHub, so it can\'t be undone here.');
-    if (pk && !ev && D.saved.passed[pk] === pv) return toast('It is already saved to GitHub, so it can\'t be undone here.');
-    if (ev) events = events.filter(function (e) { return evKey(e) !== evKey(ev); });
-    if (pk) { if (had) passed[pk] = prev; else delete passed[pk]; }
-    persist(); compute(); render(); toast('Undone.');
-  });
-  var ub = $('#toast [data-act="undo"]'); if (ub) try { ub.focus({ preventScroll: true }); } catch (e) { }
-  var sb = $('#syncbar'); if (sb && sb.firstChild && sb.getBoundingClientRect().top < 0) {
-    var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    try { window.scrollTo({ top: Math.max(0, window.scrollY + sb.getBoundingClientRect().top - 60), behavior: calm ? 'auto' : 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
-  }
-}
-function doBuy(t, day) {
-  var R = D.res, chk = checkAmt(t), price = R.priceOn(t);
-  ui.errs[t] = chk.msg || '';
-  var e = document.getElementById('err-' + t); if (e) e.textContent = ui.errs[t];
-  if (chk.msg || !fin(price) || !R.last) { var inp = document.getElementById('amt-' + t); if (inp && chk.msg) inp.focus(); return; }
-  openSheet({
-    title: 'Buy ' + money0(chk.amount) + ' of ' + t + ' for your Generational portfolio at about ' + money(price) + '?',
-    body: 'Practice money only. It counts at the price shown now.',
-    ok: 'Buy ' + money0(chk.amount),
-    onOk: function () {
-      var again = checkAmt(t); if (again.msg) { ui.errs[t] = again.msg; render(); return; }
-      delete ui.amounts[t];
-      decide({ type: 'buy', p: 'gen', t: t, day: R.last, n: Date.now(), tm: R.lastTm, price: price, credits: again.credits }, t + ':' + day, 'bought', 'Bought ' + money0(again.amount) + ' of ' + t + '.');
-    }
-  });
-}
-function doPass(t, day) {
-  openSheet({ title: 'Pass on ' + t + '?', body: 'It will leave this list.', ok: 'Pass', onOk: function () { decide(null, t + ':' + day, 'passed', 'Passed on ' + t + '.'); } });
-}
-function doSell(p, t) {
-  var R = D.res, q = R.P[p].pos[t], price = R.priceOn(t);
-  if (!q || !fin(price) || !R.last) return;
-  var val = q.sh * price, g = val - q.cost;
-  openSheet({
-    title: 'Sell all ' + t + ' for about ' + money(val) + ' (' + sMoney(g) + ')?',
-    body: p === 'mega' ? 'Mega Dip won\'t buy ' + t + ' again for ' + D.cfg.window + ' trading days, then it starts fresh.' : 'The money goes back to your Generational cash.',
-    ok: 'Sell ' + t, danger: true,
-    onOk: function () { decide({ type: 'sell', p: p, t: t, day: R.last, n: Date.now(), tm: R.lastTm, price: price }, null, null, 'Sold ' + t + ' for about ' + money(val) + '.'); }
-  });
-}
-function doRestore() {
-  var ta = $('#rstext'), txt = ta ? ta.value.trim() : '', v;
-  var fail = function (m) { ui.restoreMsg = m; var el = $('#rsmsg'); if (el) el.textContent = m; };
-  fail(''); // a valid paste must not keep an earlier error on screen
-  if (!txt) return fail('Paste a backup first.');
-  try { v = JSON.parse(txt); } catch (e) { return fail('That text is not a valid backup. Nothing was changed.'); }
-  if (!isObj(v) || (!Array.isArray(v.events) && !isObj(v.passed)) || (v.events != null && !Array.isArray(v.events)) || (v.passed != null && !isObj(v.passed))) return fail('That text is not a Dip Radar backup. Nothing was changed.');
-  var c = clean(v);
-  if (c.bad) return fail(plural(c.bad, 'entry', 'entries') + ' in that backup ' + (c.bad === 1 ? 'is' : 'are') + ' not valid, so nothing was changed.');
-  var b = c.events.length, p = Object.keys(c.passed).filter(function (k) { return c.passed[k] === 'passed'; }).length;
-  var curB = events.length, curP = Object.keys(passed).filter(function (k) { return passed[k] === 'passed'; }).length;
-  openSheet({
-    title: 'Replace this phone\'s decisions with the backup?',
-    body: 'The backup has ' + plural(b + p, 'decision') + ' (' + b + ' ' + (b === 1 ? 'buy or sell' : 'buys or sells') + ', ' + plural(p, 'pass', 'passes') + '). It replaces the ' + plural(curB + curP, 'decision') + ' on this phone now. Decisions already saved to GitHub stay saved.',
-    ok: 'Replace', danger: true,
-    onOk: function () {
-      var oe = events, op = passed;
-      events = c.events; passed = c.passed;
-      if (!persist()) { events = oe; passed = op; persist(); ui.restoreMsg = 'This phone could not store the backup, so nothing was changed.'; render(); return; }
-      ui.restoreOpen = false; ui.restoreMsg = ''; ui.restoreText = ''; ui.backupMsg = 'Restored ' + plural(b + p, 'decision') + '.';
-      compute(); render(); toast('Backup restored.');
-    }
-  });
-}
+/* ---------- Actions ---------- */
 function doCopy() {
-  var txt = JSON.stringify({ events: events, passed: passed });
-  var done = function (m) { ui.backupMsg = m; var el = $('#bkmsg'); if (el) el.textContent = m; };
+  var txt = copyText();
+  var done = function (m) { ui.copyMsg = m; var el = $('#copymsg'); if (el) el.textContent = m; };
   var fallback = function () {
-    var ta = $('#bktext'); if (!ta) return; ta.value = txt; ta.classList.remove('hide'); ta.focus(); ta.select();
+    var ta = $('#copytext'); if (!ta) return; ta.value = txt; ta.classList.remove('hide'); ta.focus(); ta.select();
     var ok = false; try { ok = document.execCommand('copy'); } catch (e) { }
-    done(ok ? 'Copied. Paste it somewhere safe, like Notes.' : 'The backup is selected below. Tap and hold it, then tap Copy.');
+    done(ok ? 'Copied. Paste it wherever you like.' : 'The list is selected below. Tap and hold it, then tap Copy.');
   };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { done('Copied. Paste it somewhere safe, like Notes.'); }, fallback);
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { done('Copied. Paste it wherever you like.'); }, fallback);
   else fallback();
 }
+function saveCredit() {
+  var el = $('#mycredit'), s = el ? el.value.replace(/[$,\s]/g, '') : '';
+  if (!s) return clearCredit();
+  var v = /^\d+(\.\d+)?$/.test(s) ? +s : NaN;
+  if (!fin(v) || v <= 0 || v > 1e5) { ui.myMsg = 'Enter an amount in dollars, like 5.'; var m = $('#mymsg'); if (m) m.textContent = ui.myMsg; if (el) el.focus(); return; }
+  v = Math.round(v * 100) / 100;
+  ui.myMsg = store.set('mycredit', v) ? 'Saved. 100 credits ≈ ' + money0(100 * v) + ' for you.' : 'This phone could not save it.';
+  render();
+}
+function clearCredit() { store.del('mycredit'); ui.myMsg = 'Cleared.'; render(); }
 function setTheme(v) {
   if (v === 'light' || v === 'dark') document.documentElement.setAttribute('data-theme', v); else document.documentElement.removeAttribute('data-theme');
   store.set('theme', v); themeColor(); render();
@@ -1113,80 +833,41 @@ function themeColor() { var m = document.querySelector('meta[name="theme-color"]
 document.addEventListener('click', function (e) {
   var b = e.target.closest('[data-act],[data-tab]'); if (!b) return;
   if (b.dataset.tab) return show(b.dataset.tab);
-  var a = b.dataset.act, t = b.dataset.t;
-  if (a === 'sheet-cancel') return closeSheet();
-  if (a === 'sheet-ok') { var cb = sheetCb; closeSheet(); if (cb) cb(); return; }
-  if (a === 'undo') { var u = toastUndo; hideToast(); if (u) u(); return; }
+  var a = b.dataset.act;
   if (a === 'retry') return load(false);
-  if (a === 'how') { var hid = b.dataset.id, ht = document.getElementById(hid); ui.open[hid] = !ui.open[hid]; if (ht) ht.hidden = !ui.open[hid]; b.setAttribute('aria-expanded', String(!!ui.open[hid])); return; }
-  if (a === 'openpf') { ui.pf = b.dataset.p; store.set('pf', ui.pf); return show('portfolios'); }
-  if (a === 'pf') { ui.pf = b.dataset.p; store.set('pf', ui.pf); return render(); }
-  if (a === 'dec' || a === 'inc') {
-    var c = D.cfg, max = genCashMax(), cur = parseAmt(ui.amounts[t] != null ? ui.amounts[t] : document.getElementById('amt-' + t).value);
-    if (!fin(cur) || cur % c.credit) cur = Math.min(c.genCredits * c.credit, max);
-    else cur += a === 'inc' ? c.credit : -c.credit;
-    cur = Math.max(c.credit, Math.min(max, cur));
-    ui.amounts[t] = String(cur); ui.errs[t] = '';
-    var inp = document.getElementById('amt-' + t); if (inp) inp.value = ui.amounts[t];
-    var bt = document.getElementById('buy-' + t); if (bt) bt.textContent = buyLabel(cur);
-    var er = document.getElementById('err-' + t); if (er) er.textContent = '';
-    return;
-  }
-  if (a === 'buy') return doBuy(t, b.dataset.day);
-  if (a === 'pass') return doPass(t, b.dataset.day);
-  if (a === 'sell') return doSell(b.dataset.p, t);
-  if (a === 'actmore') { ui.act[ui.pf] += 20; return render(); }
-  if (a === 'co') { ui.coQuery = t; ui.coLimit = 60; ui.open['co:' + t] = true; show('companies'); return; }
-  if (a === 'chip') { ui.coFilter = b.dataset.f; ui.coQuery = ''; ui.coLimit = 60; var q = $('#coq'); if (q) q.value = ''; return refreshCoList(); }
-  if (a === 'comore') { ui.coLimit += 60; return refreshCoList(); }
+  if (a === 'copy') return doCopy();
+  if (a === 'histmore') { ui.hist += 30; return render(); }
+  if (a === 'mysave') return saveCredit();
+  if (a === 'myclear') return clearCredit();
   if (a === 'theme') return setTheme(b.dataset.v);
-  if (a === 'bkcopy') return doCopy();
-  if (a === 'rsopen') { ui.restoreOpen = true; ui.restoreMsg = ''; render(); var r = $('#rstext'); if (r) r.focus(); return; }
-  if (a === 'rscancel') { ui.restoreOpen = false; ui.restoreMsg = ''; ui.restoreText = ''; return render(); }
-  if (a === 'rscheck') return doRestore();
 });
 document.addEventListener('input', function (e) {
-  var el = e.target;
-  if (el.id === 'rstext') { ui.restoreText = el.value; return; }
-  if (el.id === 'coq') { ui.coQuery = el.value; ui.coLimit = 60; return refreshCoList(); }
-  if (el.dataset && el.dataset.amt) {
-    var t = el.dataset.amt; ui.amounts[t] = el.value; ui.errs[t] = '';
-    var bt = document.getElementById('buy-' + t); if (bt) bt.textContent = buyLabel(el.value);
-    var er = document.getElementById('err-' + t); if (er) er.textContent = '';
-  }
+  if (e.target.id === 'wq') { ui.q = e.target.value; Object.keys(ui.open).forEach(function (k) { if (k.indexOf('s:') === 0) delete ui.open[k]; }); refreshWatchList(); }
 });
 document.addEventListener('keydown', function (e) {
-  if ($('#sheet').hidden) {
-    if (e.target && e.target.dataset && e.target.dataset.amt && e.key === 'Enter') { e.preventDefault(); var t = e.target.dataset.amt, b = document.getElementById('buy-' + t); if (b) doBuy(t, b.dataset.day); }
-    if (e.target && e.target.classList && e.target.classList.contains('tab') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
-      var i = TABS.indexOf(ui.tab) + (e.key === 'ArrowRight' ? 1 : -1); i = (i + TABS.length) % TABS.length; show(TABS[i], true); $('#tab-' + TABS[i]).focus();
-    }
-    return;
-  }
-  if (e.key === 'Escape') { e.preventDefault(); return closeSheet(); }
-  if (e.key === 'Tab') {
-    var f = Array.prototype.slice.call(document.querySelectorAll('#sheet .sheet button'));
-    var i2 = f.indexOf(document.activeElement);
-    if (e.shiftKey && i2 <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i2 === f.length - 1) { e.preventDefault(); f[0].focus(); }
+  if (e.target && e.target.id === 'mycredit' && e.key === 'Enter') { e.preventDefault(); return saveCredit(); }
+  if (e.target && e.target.classList && e.target.classList.contains('tab') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+    var i = TABS.indexOf(ui.tab) + (e.key === 'ArrowRight' ? 1 : -1); i = (i + TABS.length) % TABS.length; show(TABS[i], true); $('#tab-' + TABS[i]).focus();
   }
 });
 document.addEventListener('toggle', function (e) {
   var d = e.target; if (!d || !d.dataset || !d.dataset.id) return;
   ui.open[d.dataset.id] = d.open;
-  if (d.classList.contains('co') && d.open) { var body = d.querySelector('.row-body'), r = CO.filter(function (x) { return 'co:' + x.t === d.dataset.id; })[0]; if (body && r && !body.innerHTML) body.innerHTML = coBody(r); }
+  if (d.open && d.dataset.t) { var body = d.querySelector('.row-body'); if (body && !body.innerHTML) body.innerHTML = lookHtml(d.dataset.t); }
 }, true);
-document.addEventListener('focusout', function () { setTimeout(function () { var ae = document.activeElement; if (ui.pendingRender && $('#sheet').hidden && !(ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName))) render(); }, 0); });
+document.addEventListener('pointerdown', chartPointer);
+document.addEventListener('pointermove', function (e) { if (e.pointerType === 'mouse' || e.buttons) chartPointer(e); });
+document.addEventListener('focusout', function () { setTimeout(function () { var ae = document.activeElement; if (ui.pendingRender && !(ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName))) render(); }, 0); });
 window.addEventListener('hashchange', function () { var h = location.hash.slice(1); if (TABS.indexOf(h) >= 0 && h !== ui.tab) show(h); });
 document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && D.loadedAt && Date.now() - D.loadedAt > 120e3) load(true); });
 setInterval(function () { if (document.visibilityState === 'visible' && D.loadedAt) load(true); }, 5 * 60e3);
 setInterval(function () { if (D.res && document.visibilityState === 'visible') renderChrome(); }, 60e3);
 try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', themeColor); } catch (e) { }
-window.addEventListener('storage', function (e) {
-  if (e.key === 'dipradar_events' || e.key === 'dipradar_passed') { events = clean({ events: store.get('events', []) }).events; passed = clean({ passed: store.get('passed', {}) }).passed; if (D.res) { compute(); render(); } }
-});
 
 /* ---------- Start ---------- */
 var h0 = location.hash.slice(1), s0 = store.get('tab', 'today');
+var OLD = { portfolios: 'portfolio', companies: 'watch' };
+if (OLD[h0]) h0 = OLD[h0]; if (OLD[s0]) s0 = OLD[s0];
 ui.tab = TABS.indexOf(h0) >= 0 ? h0 : TABS.indexOf(s0) >= 0 ? s0 : 'today';
 store.set('tab', ui.tab);
 try { history.replaceState(null, '', '#' + ui.tab); } catch (e) { }

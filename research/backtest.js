@@ -19,8 +19,10 @@ const fs = require('fs'), path = require('path'), zlib = require('zlib');
 const HERE = __dirname, ROOT = path.join(HERE, '..');
 const PATHS = Object.freeze({
   history: path.join(HERE, 'history.json.gz'),
-  info: path.join(ROOT, 'data', 'info.json'),
-  engine: path.join(ROOT, 'engine.js'),
+  // Frozen 2026-11-29 fundamentals and the old Mega Dip engine (the live data/info.json now only holds names and
+  // industries, and the live engine.js runs Pullback Bounce). Research results stay reproducible with these.
+  info: path.join(HERE, 'info-2026-11-29.json'),
+  engine: path.join(HERE, 'legacy-engine.js'),
   strategies: path.join(HERE, 'strategies')
 });
 const SECTOR_FUNDS = Object.freeze(['XLK', 'XLF', 'XLV', 'XLY', 'XLP', 'XLE', 'XLI', 'XLB', 'XLU', 'XLRE', 'XLC']);
@@ -95,7 +97,7 @@ function truncateData(data, last) {
 
 const loaded = new Map();
 /* Loads research/history.json.gz once per process (cached). The last date in the file is today's
-   incomplete day and is dropped unless keepLastDay. Fundamentals come from data/info.json: they are
+   incomplete day and is dropped unless keepLastDay. Fundamentals come from info-2026-11-29.json: they are
    TODAY's numbers, so any use of them on past dates is look-ahead (see README). */
 function loadData(opts) {
   const o = Object.assign({ history: PATHS.history, info: PATHS.info, keepLastDay: false }, opts || {});

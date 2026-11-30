@@ -8,6 +8,7 @@ Research only. Nothing on the site or in the scans reads this folder. Plain Node
 | `strategies/current.js` | Reference strategy: today's Mega Dip rules (engine.js + config.json as of 2026-11-30) in the daily model, with an optional sell rule |
 | `strategies/spy.js` | Benchmark: buy SPY with everything on day 1 and hold |
 | `test-backtest.js` | Checks that prove the backtester is honest (see "Tests") |
+| `legacy-engine.js`, `legacy-config.json`, `info-2026-11-29.json` | Frozen copies of the old Mega Dip engine, its config and the 2026-11-29 fundamentals, so `current.js`, the safety filter and the tests still reproduce (the live `engine.js` now runs Pullback Bounce) |
 | `history.json.gz` | 10 years of daily prices (not in git; made by `scripts/research-data.js`) |
 
 ## Quick start

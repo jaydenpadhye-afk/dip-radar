@@ -1,57 +1,38 @@
-/* Dip Radar rules engine.
-   Used by both the website (to show the portfolios) and the GitHub jobs (to buy and alert),
-   so both always agree. It replays every price check from config.startDate, in order:
-   each trading day's market-hours checks (data/intraday.json), then that day's close.
-   - Mega Dip: automatic buys on a "ladder" when a safe company drops.
-   - Generational: only buys/sells the person makes by hand (passed in as `events`).
-   Everything that decides a past trade is stored with its date (prices, safety verdicts, news
-   pauses, the person's decisions with the check they were made at), so replaying always gives
-   the same history. */
+/* Dip Radar rules engine: "Pullback Bounce" (one fully automatic practice portfolio).
+   Used by the website (to show the portfolio and tonight's orders) and by the GitHub jobs (to send the
+   order alert), so both always agree. It replays everything from config.startDate on every call, so the
+   same saved prices always give the same history. No dependencies. Exact spec: research/strategies/pullback.js.
+
+   Every trading day, after the close, using that day's CLOSING prices:
+   1. SELL ALL of a held stock when its close >= average price paid x 1.05 ("bounce"), else when it has been
+      held 20 trading days ("time"; the fill day counts as day 0).
+   2. BUY a stock not held and not sold today when its close is above its 200-day average close and at least
+      5% below its highest close of the 5 trading days before today. Biggest 5-day fall first (ties A-Z).
+      At most 10 stocks held, at most 3 new buys a day. Each buy is one tenth of the account, in $10 credits.
+   3. Orders fill at the NEXT trading day's open: sells first, then buys. A buy bigger than the cash then is
+      skipped (logged as a skip). A held stock with no close for 10 trading days is sold at its last price.
+
+   Live data differs from the backtest only where data is missing (on complete data it is identical):
+   - 200-day average: mean of the saved closes in the 200 trading days ending today; needs 190 of them and
+     a first saved close at or before the start of that window (so a new listing needs 200 days, as in the backtest).
+   - 5-day high: highest saved close of the 5 trading days before today; needs 4 of them.
+   - 5-day return: from the last saved close at or before 5 trading days ago (none: ranked last).
+   - A missing open at a fill: the order fills at that day's close instead; with no price at all that day it is
+     dropped (logged as a skip) and the rules decide again at that close.
+   Stock splits: prices.splits[t] = [{day, ratio, rec}] (confirmed by the evening scan) scale every earlier close
+   and open by ratio. A close that moved like an unconfirmed split (splitRatio) blocks every decision for that
+   stock (buys and sells) while that move is inside the 5-day-high window, and a held stock keeps its last
+   trusted price for the account value meanwhile. A split confirmed late (rec = the close it was recorded at,
+   after its day) keeps blocking the days before rec, so the replayed past does not change. */
 (function (root) {
-  const median = a => { a = a.filter(v => v != null).sort((x, y) => x - y); if (!a.length) return null; const m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
-  // Check times sort as text: '09:45' < '15:52' < 'close' < '~' (end of day).
-  const tmOf = v => (v == null || v === '' ? '~' : String(v));
+  'use strict';
+  const DEFAULT_RULES = Object.freeze({ trendDays: 200, dropDays: 5, dropMin: 5, rankDays: 5, slots: 10, maxNew: 3, exitGain: 5, maxDays: 20, minFill: 0.5, sellMargin: 0.97, buyMargin: 0.985 });
+  const GONE_DAYS = 10;   // a held stock with no close for this many trading days in a row is sold at its last price
+  const NEAR_MAX = -2;    // "closest to a buy": at most this % below the 5-day high (and not yet a buy)
+  const NEAR_N = 15;
 
-  // Safety filter: which companies the Mega Dip is allowed to buy. Aim: big, profitable companies
-  // that can easily pay their debts. Debt vs. net worth is optional (cfg.maxDE), because share
-  // buybacks make it misleading; interest cover measures ability to pay directly. Banks, insurers and
-  // other financial firms skip interest cover, since borrowing and lending is their business.
-  // Regulated utilities normally run lower cover, so they get their own bar (cfg.minCovUtility).
-  const FIN = /^(Banking|Financial Services|Insurance)$/;
-  function safety(info, cfg) {
-    const s = (info && info.s) || {};
-    const caps = Object.values(s).filter(x => !x.gone).map(x => x.cap).filter(v => v != null).sort((a, b) => a - b);
-    const cut = caps.length >= 50 && cfg.smallPct ? caps[Math.min(caps.length - 1, Math.floor(caps.length * cfg.smallPct / 100))] : null;
-    const out = { cut };
-    for (const t in s) {
-      const x = s[t];
-      const checks = [
-        { k: 'Index', ok: !x.gone },
-        { k: 'Size', ok: x.cap == null ? null : (cut == null ? true : x.cap >= cut) },
-        { k: 'Profit', ok: !cfg.needProfit ? true : x.pm == null ? null : x.pm > 0 },
-        { k: 'Debt', ok: cfg.maxDE == null ? true : x.de == null ? null : (x.de >= 0 && x.de <= cfg.maxDE) },
-        // Negative cover on a profitable company means it earns more interest than it pays.
-        // Missing cover on a profitable company usually means little or no debt (or a bank).
-        { k: 'Interest', ok: FIN.test(x.ind || '') ? true : (x.cov == null || x.cov < 0) ? (x.pm == null ? null : x.pm > 0) : x.cov >= (x.ind === 'Utilities' && cfg.minCovUtility != null ? cfg.minCovUtility : cfg.minCov) }
-      ];
-      const status = checks.some(c => c.ok === false) ? 'out' : checks.some(c => c.ok === null) ? 'unk' : 'safe';
-      out[t] = { status, checks };
-    }
-    return out;
-  }
-  // The space-separated list of safe tickers, as saved in info.verdicts by the evening scan.
-  const safeList = (info, cfg) => { const s = safety(info, cfg); return Object.keys(s).filter(t => t !== 'cut' && s[t].status === 'safe').sort().join(' '); };
-
-  // Highest close in the `w` trading days before close index i (i itself is not included).
-  function highBefore(arr, i, w) {
-    if (!arr) return null;
-    let h = null;
-    for (let j = Math.max(0, i - w); j < Math.min(i, arr.length); j++) if (arr[j] != null) h = h == null ? arr[j] : Math.max(h, arr[j]);
-    return h;
-  }
   // Does a move from `prev` to `now` look like a stock split (e.g. exactly half, a third, or 2/3)?
-  // Returns the ratio (now/prev) if so. The rules ignore such a price; the evening scan only rescales
-  // history once the split is confirmed.
+  // Returns the ratio (now/prev) if so.
   const SPLITS = [2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30, 40, 50, 1.5];
   function splitRatio(prev, now) {
     if (!(prev > 0) || !(now > 0)) return null;
@@ -60,223 +41,288 @@
     for (const n of SPLITS) for (const x of [1 / n, n]) if (Math.abs(r / x - 1) < 0.015) return x;
     return null;
   }
-  // Last saved close before close index i.
+  // Last saved close before index i.
   function prevClose(arr, i) {
     if (!arr) return null;
     for (let j = Math.min(i, arr.length) - 1; j >= 0; j--) if (arr[j] != null) return arr[j];
     return null;
   }
-  // Average close over the `n` trading days before close index i, or null if there are fewer than `min`.
-  function avgBefore(arr, i, n, min) {
-    if (!arr) return null;
-    let sum = 0, k = 0;
-    for (let j = Math.max(0, i - n); j < Math.min(i, arr.length); j++) if (arr[j] != null) { sum += arr[j]; k++; }
-    return k >= (min || 1) ? sum / k : null;
+
+  // ---- NYSE calendar (full-day holidays only)
+  const pad = n => String(n).padStart(2, '0');
+  const ymd = (y, m, d) => y + '-' + pad(m) + '-' + pad(d);
+  const utc = (y, m, d) => new Date(Date.UTC(y, m - 1, d));
+  const iso = dt => dt.toISOString().slice(0, 10);
+  const nthWeekday = (y, m, wd, n) => { const first = utc(y, m, 1).getUTCDay(); return ymd(y, m, 1 + ((wd - first + 7) % 7) + 7 * (n - 1)); };
+  const lastWeekday = (y, m, wd) => { const last = new Date(Date.UTC(y, m, 0)); const d = last.getUTCDate() - ((last.getUTCDay() - wd + 7) % 7); return ymd(y, m, d); };
+  // Saturday holidays move to Friday, Sunday holidays to Monday (New Year's Day on a Saturday is not moved).
+  const observed = (y, m, d, satToFri) => { const wd = utc(y, m, d).getUTCDay(); if (wd === 6) return satToFri ? iso(utc(y, m, d - 1)) : null; if (wd === 0) return iso(utc(y, m, d + 1)); return ymd(y, m, d); };
+  function easter(y) { // anonymous Gregorian algorithm
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+    return utc(y, month, day);
   }
-  // % change of `price` from that high. dropFromHigh(arr, i, w) with no price uses arr[i].
-  function dropFromHigh(arr, i, w, price) {
-    const p = price === undefined ? (arr ? arr[i] : null) : price;
-    if (p == null) return null;
-    const h = highBefore(arr, i, w);
-    return h == null ? null : (p / h - 1) * 100;
+  const holidayCache = {};
+  function holidays(y) {
+    if (holidayCache[y]) return holidayCache[y];
+    const e = easter(y);
+    const list = [observed(y, 1, 1, false), nthWeekday(y, 1, 1, 3), nthWeekday(y, 2, 1, 3), iso(new Date(e.getTime() - 2 * 864e5)), lastWeekday(y, 5, 1),
+      y >= 2022 ? observed(y, 6, 19, true) : null, observed(y, 7, 4, true), nthWeekday(y, 9, 1, 1), nthWeekday(y, 11, 4, 4), observed(y, 12, 25, true)];
+    return (holidayCache[y] = new Set(list.filter(Boolean)));
+  }
+  function isTradingDay(d) {
+    const dt = new Date(d + 'T12:00:00Z'), wd = dt.getUTCDay();
+    return wd !== 0 && wd !== 6 && !holidays(+d.slice(0, 4)).has(d);
+  }
+  function nextOpenDay(d) {
+    let t = Date.parse(String(d).slice(0, 10) + 'T12:00:00Z');
+    for (let k = 0; k < 15; k++) { t += 864e5; const s = new Date(t).toISOString().slice(0, 10); if (isTradingDay(s)) return s; }
+    return null;
   }
 
-  // Danger words in a stock's news pause automatic buys: from the check they were found at, until `until`.
-  // flags[t] is a list of such pauses (an older file may hold a single one).
-  function flagged(flags, t, day, tm) {
-    const f = flags && flags[t];
-    const list = Array.isArray(f) ? f : f ? [f] : [];
-    let hit = null;
-    for (const w of list) {
-      if (!w || !w.day) continue;
-      if (day < w.day || (day === w.day && tmOf(tm) < tmOf(w.tm))) continue;
-      if (w.until && day > w.until) continue;
-      if (!hit || w.day > hit.day) hit = w;
+  const fmt1 = v => (Math.round(v * 10) / 10).toFixed(1);
+
+  function run(prices, cfg, live, opts) {
+    cfg = cfg || {}; opts = opts || {};
+    const rules = Object.assign({}, DEFAULT_RULES, cfg.rules || {});
+    const credit = +cfg.credit > 0 ? +cfg.credit : 10;
+    const startCash = typeof cfg.startCash === 'number' && cfg.startCash > 0 ? cfg.startCash : 10000;
+    const costs = +cfg.costs > 0 ? +cfg.costs : 0;
+    const guardOn = opts.splitGuard !== false;
+    const D = (prices && Array.isArray(prices.dates)) ? prices.dates : [], N = D.length;
+    const C0 = (prices && prices.c) || {}, O0 = (prices && prices.o) || {}, SPL = (prices && prices.splits) || {};
+    const ok = v => (typeof v === 'number' && v > 0 && isFinite(v)) ? v : null;
+    // Split-adjusted closes and opens (null where unknown), same length as dates.
+    const scale = t => { const s = (SPL[t] || []).filter(x => x && x.day && x.ratio > 0); if (!s.length) return null; return D.map(d => s.reduce((f, x) => x.day > d ? f * x.ratio : f, 1)); };
+    const C = {}, O = {}, firstIdx = {};
+    for (const t of Object.keys(C0)) {
+      const f = scale(t), a = C0[t] || [], b = O0[t] || [];
+      const c = new Array(N), o = new Array(N);
+      let first = -1;
+      for (let j = 0; j < N; j++) {
+        const m = f ? f[j] : 1, cv = ok(a[j]), ov = ok(b[j]);
+        c[j] = cv == null ? null : cv * m; o[j] = ov == null ? null : ov * m;
+        if (first < 0 && cv != null) first = j;
+      }
+      C[t] = c; O[t] = o; firstIdx[t] = first;
     }
-    return hit;
-  }
+    const universe = Object.keys(C).filter(t => t !== 'SPY').sort();
+    const R_ = rules;
 
-  function run(prices, info, cfg, events, intraday, flags) {
-    const D = (prices && prices.dates) || [], C0 = (prices && prices.c) || {}, ID = intraday || {};
-    // Confirmed stock splits (prices.splits[t] = [{day, ratio}]): prices from before a split are scaled
-    // by its ratio, so a 2-for-1 split does not look like a 50% crash. Saved prices are never rewritten.
-    const SPL = (prices && prices.splits) || {};
-    const adj = (t, d) => { let f = 1; for (const x of SPL[t] || []) if (x && x.day > d && x.ratio > 0) f *= x.ratio; return f; };
-    const C = {};
-    for (const t in C0) C[t] = SPL[t] ? C0[t].map((v, j) => v == null ? null : v * adj(t, D[j])) : C0[t];
-    const saf = safety(info, cfg), s = (info && info.s) || {};
-    const P = { mega: { cash: cfg.startCash.mega, pos: {}, log: [] }, gen: { cash: cfg.startCash.gen, pos: {}, log: [] } };
-    const st = {}, alerts = [], blocked = [], quiet = new Set();
-    let ladderId = 0;
-
-    // Every day with a saved close or with market-hours checks, in order. A day whose evening scan
-    // failed still keeps its market-hours checks.
-    const closeIdx = new Map(D.map((d, i) => [d, i]));
-    const days = [...new Set([...D, ...Object.keys(ID).filter(d => Array.isArray(ID[d]) && ID[d].length)])].sort();
-    // Number of saved closes before a day: the "previous N trading days" windows end there.
-    const closesBefore = d => { let lo = 0, hi = D.length; while (lo < hi) { const m = (lo + hi) >> 1; if (D[m] < d) lo = m + 1; else hi = m; } return lo; };
-
-    const tset = new Set(Object.keys(C));
-    for (const d in ID) for (const pt of ID[d] || []) for (const t in ((pt && pt.p) || {})) tset.add(t);
-    tset.delete('SPY');
-    const tickers = [...tset];
-    const groups = {};
-    for (const t of tickers) { const ind = s[t] && s[t].ind; if (ind) (groups[ind] = groups[ind] || []).push(t); }
-
-    // Safety verdicts in force over time (saved by the evening scan). Without any, today's numbers are used.
-    const VS = ((info && Array.isArray(info.verdicts)) ? info.verdicts : []).filter(v => v && v.day && typeof v.safe === 'string')
-      .map(v => ({ day: v.day, tm: tmOf(v.tm || 'close'), set: new Set(v.safe.split(/\s+/).filter(Boolean)) }))
-      .sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : a.tm < b.tm ? -1 : 1);
-    const verdictAt = (day, tm) => { if (!VS.length) return null; let cur = VS[0]; for (const v of VS) { if (v.day < day || (v.day === day && v.tm <= tmOf(tm))) cur = v; else break; } return cur.set; };
-
-    const evs = (events || []).filter(v => v && v.day && v.t).slice().sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : tmOf(a.tm) < tmOf(b.tm) ? -1 : tmOf(a.tm) > tmOf(b.tm) ? 1 : (a.n || 0) - (b.n || 0));
-    let start = cfg.startDate ? days.findIndex(d => d >= cfg.startDate) : -1;
-    if (start < 0) start = days.length; // not started yet
-    const lastI = days.length - 1;
-
-    // Checks on day i: market-hours checks in time order, then the close (if saved).
-    // p = prices the rules use; v = extra prices kept only for showing values during the day.
-    const pointsOf = i => {
-      const d = days[i], ci = closeIdx.get(d);
-      const pts = (ID[d] || []).filter(p => p && p.p && p.tm && p.tm !== 'close').slice().sort((a, b) => a.tm < b.tm ? -1 : a.tm > b.tm ? 1 : 0)
-        .map(p => ({ tm: p.tm, get: t => p.p[t] == null ? null : p.p[t] * adj(t, d), view: t => (p.p[t] != null ? p.p[t] : (p.v && p.v[t] != null ? p.v[t] : null)) == null ? null : (p.p[t] != null ? p.p[t] : p.v[t]) * adj(t, d) }));
-      if (ci != null) { const get = t => C[t] ? (C[t][ci] == null ? null : C[t][ci]) : null; pts.push({ tm: 'close', get, view: get }); }
-      return pts;
+    // ---- indicators at close index i
+    const high = (t, i) => { const c = C[t]; let h = null, k = 0; for (let j = Math.max(0, i - R_.dropDays); j < i; j++) if (c[j] != null) { k++; if (h == null || c[j] > h) h = c[j]; } return k >= R_.dropDays - 1 ? h : null; };
+    const avg = (t, i) => {
+      const c = C[t], from = i - R_.trendDays + 1;
+      if (from < 0 || firstIdx[t] < 0 || firstIdx[t] > from) return null;
+      let s = 0, k = 0;
+      for (let j = from; j <= i; j++) if (c[j] != null) { s += c[j]; k++; }
+      return k >= R_.trendDays - 10 ? s / k : null;
     };
-    // Latest known price of t on day i, as of check time `tm` (default: end of day).
-    const priceAt = (t, i, tm) => {
-      const d = days[i], ci = closeIdx.get(d), upto = tmOf(tm);
-      if (ci != null && upto >= 'close' && C[t] && C[t][ci] != null) return C[t][ci];
-      let best = null, bt = '';
-      for (const p of ID[d] || []) {
-        if (!p || !p.p || !p.tm || p.tm > upto) continue;
-        const v = p.p[t] != null ? p.p[t] : (p.v && p.v[t] != null ? p.v[t] : null);
-        if (v != null && p.tm >= bt) { best = v; bt = p.tm; }
-      }
-      if (best != null) return best * adj(t, d);
-      return prevClose(C[t], ci != null ? ci : closesBefore(d));
-    };
+    const ret = (t, i) => { const c = C[t]; if (c[i] == null) return null; for (let j = i - R_.rankDays; j >= 0; j--) if (c[j] != null) return c[i] / c[j] - 1; return null; };
+    const splitAt = (t, i) => C[t][i] != null && !!splitRatio(prevClose(C[t], i), C[t][i]);
+    // A split recorded after its day: the closes from its day until it was recorded made no decision for that stock.
+    const recBlock = (t, i) => (SPL[t] || []).some(x => x && x.rec && x.day && D[i] >= x.day && D[i] < x.rec);
+    const guarded = (t, i, w) => { if (!guardOn || !C[t]) return false; if (recBlock(t, i)) return true; for (let j = Math.max(1, i - w); j <= i; j++) if (splitAt(t, j)) return true; return false; };
 
-    function buy(p, t, credits, price, day, tm, why, quietKey) {
-      const cost = credits * cfg.credit, pf = P[p];
-      if (!(price > 0) || !(credits > 0)) return false;
-      if (pf.cash < cost - 1e-9) {
-        // Log a skipped buy once, not at every check.
-        if (!quietKey || !quiet.has(quietKey)) { if (quietKey) quiet.add(quietKey); pf.log.push({ day, tm, t, type: 'skip', credits, amount: cost, price, why: why + ' (not enough cash)' }); }
-        return false;
-      }
-      pf.cash -= cost;
-      const q = pf.pos[t] || (pf.pos[t] = { sh: 0, cost: 0, first: day });
-      q.sh += cost / price; q.cost += cost;
-      pf.log.push({ day, tm, t, type: 'buy', credits, amount: cost, price, why });
-      return true;
-    }
-    function sell(p, t, price, day, tm, why) {
-      const q = P[p].pos[t]; if (!q || !(price > 0)) return;
-      const value = q.sh * price;
-      P[p].cash += value;
-      P[p].log.push({ day, tm, t, type: 'sell', amount: value, cost: q.cost, price, gain: (value / q.cost - 1) * 100, why: why || 'Sold by you', auto: !!why });
-      delete P[p].pos[t];
-    }
+    let s0 = -1;
+    if (cfg.startDate) for (let j = 0; j < N; j++) if (D[j] >= cfg.startDate) { s0 = j; break; }
+    const started = s0 >= 0, L = N - 1;
+    let cash = startCash;
+    const pos = new Map(); // t -> { sh, cost, fi (fill index, may be N for a live fill), first, lastPrice, missing }
+    const log = [], curve = [], guards = [];
+    const sellWhy = (kind, gain, held) => kind === 'bounce' ? 'Up ' + fmt1(gain) + '% from the average price paid'
+      : kind === 'time' ? 'Held ' + held + ' trading days (' + (gain >= 0 ? '+' : '') + fmt1(gain) + '%)'
+        : 'No price for ' + GONE_DAYS + ' trading days, sold at its last price';
+    const buyWhy = drop => fmt1(-drop) + '% below its ' + R_.dropDays + '-day high, above its ' + R_.trendDays + '-day average';
 
-    // The person's own decisions. Each is applied right after the check it was made at, at the price
-    // they saw (stored with the decision). Older decisions without a time count at the end of their day.
-    let e = 0;
-    function applyEvents(i, beforeTm) {
-      const day = days[i];
-      while (e < evs.length) {
-        const v = evs[e];
-        const due = v.day < day || (v.day === day && (beforeTm == null || tmOf(v.tm) < beforeTm)) || (beforeTm == null && i === lastI);
-        if (!due) break;
-        e++;
-        const at = v.day <= day ? v.day : day;
-        const price = v.price > 0 ? v.price * adj(v.t, v.day) : priceAt(v.t, i, v.day === day ? v.tm : undefined);
-        if (price == null) continue;
-        if (v.type === 'buy' && (v.p === 'gen' || v.p === 'mega')) buy(v.p, v.t, v.credits, price, at, v.tm || 'you', 'Bought by you');
-        // Selling restarts the stock's ladder, after a cooling-off period (cfg.window trading days)
-        // so a stock you just sold is not bought straight back.
-        else if (v.type === 'sell') { sell(v.p, v.t, price, at, v.tm); if (v.p === 'mega') st[v.t] = { ph: 'idle', coolUntil: i + (cfg.window || 0) }; }
+    function sellPos(t, ref, day, decided, kind, extra) {
+      const p = pos.get(t), fpx = ref * (1 - costs), amount = p.sh * fpx, gain = (amount / p.cost - 1) * 100;
+      cash += amount;
+      const e = Object.assign({ day, decided, type: 'sell', t, amount, price: fpx, sh: p.sh, kind, gain, cost: p.cost, why: extra && extra.why ? extra.why : sellWhy(kind, gain, extra && extra.held) });
+      log.push(e); pos.delete(t);
+      return e;
+    }
+    // Fill a list of orders (sells first, then buys) at day index fi with price function px(t) -> price or null.
+    // Returns { filled: [log entries], left: [orders not filled because there was no price] }.
+    // keepUnpriced (today's live opens): an order with no price yet stays in `left`. Once a sell or a buy is
+    // waiting, every later buy waits too, so buys never fill out of order or with cash that is not there yet.
+    function execute(orders, fi, day, decided, px, keepUnpriced) {
+      const filled = [], left = [];
+      let hold = false;
+      for (const o of orders) if (o.type === 'sell') {
+        if (!pos.has(o.t)) continue;
+        const ref = px(o.t);
+        if (ref == null) { if (keepUnpriced) { left.push(o); hold = true; } else { const e = { day, decided, type: 'skip', t: o.t, side: 'sell', why: 'No price at the open, so the sale waits for the next decision' }; log.push(e); filled.push(e); } continue; }
+        filled.push(sellPos(o.t, ref, day, decided, o.kind, { held: o.held, why: o.why })); // why: the reason at the decision close; gain: what the sale made
       }
+      for (const o of orders) if (o.type === 'buy') {
+        if (hold) { left.push(o); continue; }
+        const ref = px(o.t), dollars0 = o.credits * credit;
+        if (ref == null) { if (keepUnpriced) { left.push(o); hold = true; } else { const e = { day, decided, type: 'skip', t: o.t, credits: o.credits, amount: dollars0, why: 'No price at the open, so the buy was skipped' }; log.push(e); filled.push(e); } continue; }
+        if (pos.has(o.t)) continue;
+        if (dollars0 > cash + 1e-9) { const e = { day, decided, type: 'skip', t: o.t, credits: o.credits, amount: dollars0, price: ref, why: 'Not enough practice cash at the open, so the buy was skipped' }; log.push(e); filled.push(e); continue; }
+        const dollars = Math.min(dollars0, cash), fpx = ref * (1 + costs), sh = dollars / fpx;
+        cash -= dollars; if (cash < 0 && cash > -1e-6) cash = 0;
+        pos.set(o.t, { sh, cost: dollars, fi, first: day, lastPrice: ref, missing: 0 });
+        const e = { day, decided, type: 'buy', t: o.t, credits: o.credits, amount: dollars, price: fpx, sh, why: o.why };
+        log.push(e); filled.push(e);
+      }
+      return { filled, left };
     }
 
-    for (let i = start; i < days.length; i++) {
-      const day = days[i], pts = pointsOf(i), wi = closeIdx.has(day) ? closeIdx.get(day) : closesBefore(day);
-      const dropAt = (t, price) => dropFromHigh(C[t], wi, cfg.window, price);
-      pts.forEach((pt, k) => {
-        applyEvents(i, pt.tm);
-        const final = i === lastI && k === pts.length - 1, tm = pt.tm;
-        const mkt = dropAt('SPY', pt.get('SPY'));
-        const vset = verdictAt(day, tm);
-        const isSafe = t => vset ? vset.has(t) : !!(saf[t] && saf[t].status === 'safe');
-        for (const t of tickers) {
-          const price = pt.get(t);
-          if (price == null) continue;
-          const x = st[t] || (st[t] = { ph: 'idle' });
-          // Automatic sell (cfg.sell): sell the whole Mega Dip position once the dip has recovered.
-          //   { peak: true }  -> back at the 7-day high it fell from when it was first bought
-          //   { gain: N }     -> N% above the average price paid
-          const q = cfg.sell && P.mega.pos[t];
-          if (q && x.peak && (x.ph === 'active' || x.ph === 'gen') && !(prevClose(C[t], wi) && splitRatio(prevClose(C[t], wi), price))) {
-            const avgPaid = q.cost / q.sh;
-            const target = cfg.sell.peak ? x.peak : cfg.sell.gain != null ? avgPaid * (1 + cfg.sell.gain / 100) : null;
-            if (target != null && price >= target - 1e-6) {
-              sell('mega', t, price, day, tm, cfg.sell.peak ? 'Sold: back at its old high' : 'Sold: ' + cfg.sell.gain + '% above the average price paid');
-              st[t] = { ph: 'idle', coolUntil: i + (cfg.window || 0) };
-              continue;
-            }
-          }
-          if (x.ph === 'gen') continue;
-          const d = dropAt(t, price);
-          const wouldAct = x.ph === 'active' ? (price <= x.last * (1 - cfg.step / 100) + 1e-6 || (x.armed && price <= x.low + 1e-6)) : (isSafe(t) && d != null && d <= -cfg.entryDrop + 1e-6);
-          // Looks like a stock split that has not been adjusted for yet: ignore this price.
-          const pc = prevClose(C[t], wi);
-          if (splitRatio(pc, price)) { if (final && wouldAct && price < pc) blocked.push({ t, d, kind: 'split', why: 'The price moved like a stock split, so it is ignored for now' }); continue; }
-          const fl = flagged(flags, t, day, tm);
-          if (fl) { if (final && wouldAct) blocked.push({ t, d, kind: 'news', flag: fl, why: 'A headline mentions "' + fl.word + '". Automatic buys paused until ' + fl.until }); continue; }
-          if (x.ph === 'idle') {
-            if (!wouldAct) continue;
-            if (x.coolUntil != null && i < x.coolUntil) continue; // recently sold by you
-            // Spike check: a fall back to normal after a jump is not a dip. Must also be below the longer average.
-            const avg = cfg.avgDays ? avgBefore(C[t], wi, cfg.avgDays, 1) : null;
-            if (avg != null && price > avg * (1 - (cfg.belowAvg || 0) / 100) + 1e-6) { if (final) blocked.push({ t, d, kind: 'spike', why: 'Still close to its ' + cfg.avgDays + '-day average, so it looks like it is giving back a recent jump' }); continue; }
-            const g = (s[t] && groups[s[t].ind]) || [];
-            const pd = g.filter(u => u !== t).map(u => dropAt(u, pt.get(u)));
-            const peer = median(pd), peerN = pd.filter(v => v != null).length;
-            if (mkt != null && mkt <= -cfg.mktMax + 1e-6) { if (final) blocked.push({ t, d, kind: 'market', val: -mkt, why: 'The whole market fell ' + (-mkt).toFixed(1) + '% too' }); continue; }
-            if (peerN >= 2 && peer <= -cfg.indMax + 1e-6) { if (final) blocked.push({ t, d, kind: 'industry', ind: s[t].ind, val: -peer, why: 'Most ' + (s[t].ind || 'industry') + ' stocks fell ' + (-peer).toFixed(1) + '% too' }); continue; }
-            const id = ++ladderId;
-            if (buy('mega', t, cfg.entryCredits, price, day, tm, 'First buy: ' + (-d).toFixed(1) + '% below its ' + cfg.window + '-day high', t + ':entry:' + day))
-              st[t] = { ph: 'active', id, last: price, low: price, steps: 0, re: false, armed: false, entryDay: day, peak: price / (1 + d / 100) };
-          } else if (x.ph === 'active') {
-            if (price >= x.low * (1 + cfg.recover / 100) - 1e-6) x.armed = true;
-            if (x.steps < cfg.maxSteps && price <= x.last * (1 - cfg.step / 100) + 1e-6) {
-              const cr = x.re ? cfg.reStepCredits : cfg.stepCredits;
-              const paid = buy('mega', t, cr, price, day, tm, 'Extra buy ' + (x.steps + 1) + ' of ' + cfg.maxSteps + ': ' + cfg.step + '% below the last buy', t + ':step:' + x.id + ':' + x.steps);
-              // The step counts even when cash ran out, so the ladder (and the Generational alert) still moves on.
-              x.last = price; x.low = Math.min(x.low, price); x.steps++; x.armed = false;
-              if (x.steps >= cfg.maxSteps) { x.ph = 'gen'; x.genDay = day; x.genTm = tm; x.genPrice = price; alerts.push({ t, day, tm, price, paid, drop: (price / x.peak - 1) * 100 }); }
-            } else if (x.armed && price <= x.low + 1e-6) {
-              buy('mega', t, cfg.reCredits, price, day, tm, 'Buy-back: back at its lowest buy price', t + ':re:' + x.id + ':' + x.low);
-              x.re = true; x.armed = false; x.last = price; x.low = price;
-            }
-          }
-        }
-      });
-      applyEvents(i, null);
+    // The rules at the close of day i. eq = account value at that close.
+    function decide(i, eq) {
+      const orders = [];
+      let avail = cash, open = pos.size;
+      const selling = new Set();
+      for (const [t, q] of pos) {
+        const c = C[t] ? C[t][i] : null;
+        if (c == null) continue;
+        if (guarded(t, i, R_.dropDays)) { guards.push({ day: D[i], t }); continue; }
+        const avgPaid = q.cost / q.sh, held = i - q.fi;
+        let kind = null;
+        if (c >= avgPaid * (1 + R_.exitGain / 100)) kind = 'bounce';
+        else if (held >= R_.maxDays) kind = 'time';
+        if (!kind) continue;
+        const gain = (c / avgPaid - 1) * 100;
+        orders.push({ type: 'sell', t, sh: q.sh, amount: q.sh * c, price: c, kind, gain, held, why: sellWhy(kind, gain, held) });
+        selling.add(t); open--;
+        avail += q.sh * c * (1 - costs) * R_.sellMargin;
+      }
+      if (open >= R_.slots) return orders;
+      const slot = eq / R_.slots, cands = [];
+      for (const t of universe) {
+        if (pos.has(t) || selling.has(t)) continue;
+        const c = C[t][i];
+        if (c == null) continue;
+        const h = high(t, i);
+        if (h == null) continue;
+        const d = c / h - 1;
+        if (d * 100 > -R_.dropMin) continue;
+        const a = avg(t, i);
+        if (a == null || !(c > a)) continue;
+        if (guarded(t, i, R_.dropDays)) { guards.push({ day: D[i], t }); continue; }
+        let score = ret(t, i);
+        if (score == null || score !== score) score = 1e9;
+        cands.push([t, score, d, c]);
+      }
+      cands.sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1));
+      let added = 0;
+      for (const [t, score, d, c] of cands) {
+        if (open >= R_.slots || added >= R_.maxNew) break;
+        const dollars = Math.min(slot, avail * R_.buyMargin);
+        if (dollars < slot * R_.minFill) break;
+        const credits = Math.floor(dollars / credit);
+        if (credits < 1) break;
+        avail -= credits * credit;
+        orders.push({ type: 'buy', t, credits, amount: credits * credit, price: c, drop: d * 100, ret5: score === 1e9 ? null : score * 100, why: buyWhy(d * 100) });
+        open++; added++;
+      }
+      return orders;
     }
-    const now = t => lastI < 0 ? null : priceAt(t, lastI);
-    const value = p => P[p].cash + Object.entries(P[p].pos).reduce((a, [t, q]) => a + q.sh * (now(t) || 0), 0);
-    const lastPts = lastI < 0 ? [] : pointsOf(lastI);
-    const lastDay = days[lastI] || null, lastWi = lastDay ? (closeIdx.has(lastDay) ? closeIdx.get(lastDay) : closesBefore(lastDay)) : 0;
+
+    const SPY = C.SPY || [];
+    let spy0 = null;
+    let pending = [], orders = [];
+    if (started) {
+      for (let j = s0; j < N && spy0 == null; j++) spy0 = SPY[j];
+      for (let i = s0; i <= L; i++) {
+        if (i > s0 && pending.length) execute(pending, i, D[i], D[i - 1], t => O[t] && O[t][i] != null ? O[t][i] : (C[t] && C[t][i] != null ? C[t][i] : null), false);
+        pending = [];
+        // A held stock with no close for GONE_DAYS trading days is sold at its last price.
+        for (const [t, p] of [...pos]) if ((!C[t] || C[t][i] == null) && p.missing + 1 >= GONE_DAYS) sellPos(t, p.lastPrice, D[i], D[i], 'gone');
+        let v = 0;
+        // A close that moved like an unconfirmed split is not trusted: the stock keeps its last trusted price.
+        for (const [t, p] of pos) { const c = C[t] ? C[t][i] : null; if (c != null) { if (!guarded(t, i, R_.dropDays)) p.lastPrice = c; p.missing = 0; } else p.missing++; v += p.sh * p.lastPrice; }
+        const eq = cash + v;
+        curve.push({ day: D[i], value: eq, spy: spy0 && SPY[i] != null ? startCash * SPY[i] / spy0 : null });
+        const o = decide(i, eq);
+        if (i === L) orders = o; else pending = o;
+      }
+    }
+    const valueClose = curve.length ? curve[curve.length - 1].value : startCash;
+    const cashClose = cash;
+
+    // ---- the market day after the last saved close: fills at today's opens and today's prices.
+    const lv = live && live.day && started && live.day > D[L] ? live : null;
+    let filledToday = [];
+    const liveOk = (t, v) => { v = ok(v); if (v == null) return null; const pc = C[t] ? prevClose(C[t], N) : null; return pc != null && splitRatio(pc, v) ? null : v; };
+    if (lv && orders.length) {
+      const lo = lv.o || {};
+      const r = execute(orders, N, lv.day, D[L], t => liveOk(t, lo[t]), true);
+      filledToday = r.filled; orders = r.left;
+    }
+    const lp = lv ? (lv.p || {}) : {};
+    const priceNow = (t, p) => { const v = lv && !guarded(t, L, R_.dropDays) ? liveOk(t, lp[t]) : null; return v != null ? v : p.lastPrice; };
+    const posOut = {};
+    let value = cash;
+    for (const [t, p] of pos) {
+      const price = priceNow(t, p), avgPaid = p.cost / p.sh, held = Math.max(0, L - p.fi);
+      posOut[t] = { sh: p.sh, cost: p.cost, avg: avgPaid, first: p.first, held, left: R_.maxDays - held, target: avgPaid * (1 + R_.exitGain / 100), price, value: p.sh * price, gain: (price / avgPaid - 1) * 100, live: price !== p.lastPrice };
+      value += p.sh * price;
+    }
+
+    // ---- watch list and lookups, from the last saved close (even before the start date)
+    const A = L;
+    const sellsAtA = new Set(orders.filter(o => o.type === 'sell').map(o => o.t).concat(filledToday.filter(e => e.type === 'sell').map(e => e.t)));
+    const near = [];
+    if (A >= 0) for (const t of universe) {
+      if (pos.has(t)) continue;
+      const c = C[t][A]; if (c == null) continue;
+      const h = high(t, A); if (h == null) continue;
+      const d = (c / h - 1) * 100;
+      if (!(d > -R_.dropMin && d <= NEAR_MAX)) continue;
+      const a = avg(t, A); if (a == null || !(c > a)) continue;
+      if (guarded(t, A, R_.dropDays)) continue;
+      const r5 = ret(t, A);
+      near.push({ t, close: c, drop: d, above: (c / a - 1) * 100, ret5: r5 == null ? null : r5 * 100 });
+    }
+    near.sort((a, b) => a.drop - b.drop || (a.t < b.t ? -1 : 1)); // closest to the -5% buy line first
+    near.length = Math.min(near.length, NEAR_N);
+
+    function look(t0) {
+      const t = String(t0 || '').trim().toUpperCase();
+      if (!t || !C[t] || A < 0) return null;
+      const c = C[t][A], h = high(t, A), a = avg(t, A), r5 = ret(t, A);
+      const close = c != null ? c : prevClose(C[t], A + 1);
+      const drop = c != null && h != null ? (c / h - 1) * 100 : null;
+      const above = c != null && a != null ? (c / a - 1) * 100 : null;
+      const ord = orders.find(o => o.t === t), filled = filledToday.find(e => e.t === t && (e.type === 'buy' || e.type === 'sell'));
+      const held = pos.has(t);
+      const signal = ord ? ord.type : null;
+      let why;
+      if (ord && ord.type === 'sell') why = 'Sell all at the next open: ' + ord.why.charAt(0).toLowerCase() + ord.why.slice(1) + '.';
+      else if (ord && ord.type === 'buy') why = 'On the buy list for the next open: ' + ord.credits + ' credits (' + ord.why + ').';
+      else if (filled) why = (filled.type === 'buy' ? 'Bought' : 'Sold') + ' at today\'s open.';
+      else if (held) { const q = posOut[t]; why = 'You hold it. It sells at $' + q.target.toFixed(2) + ' (+' + R_.exitGain + '%) or in ' + Math.max(0, q.left) + ' trading days.'; }
+      else if (t === 'SPY') why = 'SPY is the yardstick, not something the rules buy.';
+      else if (c == null) why = 'No closing price for ' + D[A] + ' yet.';
+      else if (guarded(t, A, R_.dropDays)) why = 'Its price moved like a stock split. The rules wait until the split is confirmed.';
+      else if (sellsAtA.has(t)) why = 'Being sold, so not bought again today.';
+      else if (a == null || h == null) why = 'Not enough price history yet (needs about ' + R_.trendDays + ' trading days).';
+      else if (!(c > a)) why = 'Below its ' + R_.trendDays + '-day average (' + fmt1(above) + '%), so the rules do not buy it.';
+      else if (drop >= 0) why = 'Above its ' + R_.trendDays + '-day average and at or above its ' + R_.dropDays + '-day high. A buy needs a fall of ' + R_.dropMin + '% or more from that high.';
+      else if (drop > -R_.dropMin) why = 'Above its ' + R_.trendDays + '-day average, but only ' + fmt1(-drop) + '% below its ' + R_.dropDays + '-day high. A buy needs ' + R_.dropMin + '% or more.';
+      else if (!started) { const s = cfg.startDate ? String(cfg.startDate).slice(0, 10) : null, f = s ? (isTradingDay(s) ? s : nextOpenDay(s)) : null; why = 'Meets the buy rule at the last close. ' + (f ? 'Dip Radar makes its first picks at the close on ' + f + '.' : 'Dip Radar has not started yet.'); }
+      else why = 'Meets the buy rule, but was not picked (only the biggest 5-day falls are bought: ' + R_.maxNew + ' a day, ' + R_.slots + ' held at most).';
+      return { t, day: D[A], close, avg: a, high: h, drop, above, ret5: r5 == null ? null : r5 * 100, signal, held, why };
+    }
+
+    const closed = log.filter(e => e.type === 'sell');
+    const wins = closed.filter(e => e.amount > e.cost).length;
+    const stats = { trades: closed.length, wins, winRate: closed.length ? wins / closed.length * 100 : null, profit: closed.reduce((s, e) => s + e.amount - e.cost, 0), gain: (value / startCash - 1) * 100 };
+
     return {
-      P, st, alerts, blocked, saf, days,
-      last: lastDay, lastTm: lastPts.length ? lastPts[lastPts.length - 1].tm : null, started: start < days.length,
-      value, priceOn: now,
-      dropFromHigh: t => lastI < 0 ? null : dropFromHigh(C[t], lastWi, cfg.window, now(t)),
-      safeNow: t => { const v = verdictAt(lastDay || '', '~'); return v ? v.has(t) : !!(saf[t] && saf[t].status === 'safe'); }
+      started, start: cfg.startDate || null, last: started ? D[L] : null, asOf: N ? D[L] : null,
+      fillDay: started ? nextOpenDay(D[L]) : null,
+      live: !!lv, liveDay: lv ? lv.day : null, liveTm: lv ? lv.tm || null : null,
+      rules: Object.assign({}, R_), credit, startCash, costs,
+      cash, cashClose, pos: posOut, log, orders, filledToday,
+      value, valueClose, curve, near, look, stats, guards
     };
   }
 
-  const api = { run, safety, safeList, dropFromHigh, highBefore, avgBefore, median, flagged, splitRatio, prevClose };
+  const api = { run, nextOpenDay, isTradingDay, holidays: y => [...holidays(y)].sort(), splitRatio, prevClose, DEFAULT_RULES, GONE_DAYS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DipEngine = api;
 })(this);

@@ -1,17 +1,18 @@
 /* One-time download of about a year of daily closing prices, so the rules have history to compare
-   against right away (7-day high, 30-day average) instead of waiting weeks.
+   against right away (200-day average, 5-day high) instead of waiting months.
    Run by .github/workflows/backfill-history.yml (Actions tab -> Download price history -> Run workflow).
 
    - Source: Yahoo Finance's public chart data (no key needed), with Stooq as a backup.
      Both are unofficial, so this is a one-off download, not part of the daily scans.
    - Only ADDS days before the first day already saved. Prices already saved by the daily
      scans are never changed.
-   - Portfolios still start on config.startDate, so no pretend trades are made in the past.
+   - The portfolio still starts on config.startDate, so no pretend trades are made in the past.
+   - Saved opens (prices.o) and confirmed splits (prices.splits) are kept, lined up with the new dates.
    - DRY_RUN=true downloads and checks everything but saves nothing. */
 const fs = require('fs');
 const path = require('path');
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = process.env.DIP_ROOT || path.join(__dirname, '..');
 const DRY = process.env.DRY_RUN === 'true';
 const GAP = +(process.env.CALL_GAP_MS || 700);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -35,7 +36,7 @@ async function get(url, type) {
 // Returns { 'YYYY-MM-DD': close } or null.
 async function yahoo(t) {
   const sym = t.replace(/\./g, '-');
-  const j = await get('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(sym) + '?range=1y&interval=1d', 'json');
+  const j = await get((process.env.YAHOO_BASE || 'https://query1.finance.yahoo.com/v8/finance/chart/') + encodeURIComponent(sym) + '?range=1y&interval=1d', 'json');
   const r = j && j.chart && j.chart.result && j.chart.result[0];
   if (!r || !Array.isArray(r.timestamp)) return null;
   const close = (((r.indicators || {}).quote || [])[0] || {}).close || [];
@@ -45,7 +46,7 @@ async function yahoo(t) {
 }
 async function stooq(t) {
   const sym = t.toLowerCase().replace(/\./g, '-') + '.us';
-  const txt = await get('https://stooq.com/q/d/l/?s=' + encodeURIComponent(sym) + '&i=d', 'text');
+  const txt = await get((process.env.STOOQ_BASE || 'https://stooq.com/q/d/l/') + '?s=' + encodeURIComponent(sym) + '&i=d', 'text');
   if (!txt || !/^Date,/i.test(txt)) return null;
   const out = {}, from = nyDate(Date.now() - 380 * 864e5);
   for (const line of txt.trim().split('\n').slice(1)) {
@@ -107,6 +108,9 @@ async function main() {
     if (!prices.c[t] && !h) continue;
     out.c[t] = front.concat(old);
   }
+  // Opens (saved by the closing scan from the start date on) and confirmed splits are kept; the new days
+  // get no opens (null), so every opens list stays lined up with the dates.
+  if (prices.o) { out.o = {}; for (const t in prices.o) out.o[t] = newDates.map(() => null).concat(prices.o[t]); }
   const filled = sp.filter(t => out.c[t] && out.c[t].slice(0, newDates.length).some(v => v != null)).length;
   console.log('Ready: ' + newDates.length + ' earlier trading days (' + newDates[0] + ' to ' + newDates[newDates.length - 1] + ') for ' + filled + ' of ' + sp.length + ' companies.');
   if (DRY) { console.log('Dry run: nothing was saved.'); return; }

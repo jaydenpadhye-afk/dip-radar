@@ -1,6 +1,10 @@
 name: Market-hours scan
 
-# Checks prices about every 15 minutes while the US market is open.
+# A light price check about every 15 minutes while the US market is open (6:30 AM to 1 PM PT).
+# Each check gets the price and today's open of SPY, the stocks held and the stocks in pending orders
+# (about 15 Finnhub calls) and saves them to data/live.json, so the site can show the orders filled at
+# today's open and today's values. It makes no decisions: the rules only run on closing prices.
+# 25 minutes after the close (16:25 New York time) it starts the closing scan (daily-scan.yml), which sends the order alert.
 # GitHub's own timer (schedule below) often runs late or skips runs, so each check also queues
 # the next one itself ("Queue the next check"). The timer is kept as a starter and a backup:
 # whichever run comes first takes over, and only one "next check" ever waits at a time.
@@ -13,8 +17,7 @@ on:
   workflow_dispatch: {}
 
 permissions:
-  contents: write   # save the checks
-  issues: write     # open an alert issue for Generational dips
+  contents: write   # save data/live.json and data/status.json
   actions: write    # start the next check and the closing scan
 
 jobs:
@@ -41,13 +44,12 @@ jobs:
         env:
           MODE: live
           FINNHUB_KEY: ${{ secrets.FINNHUB_KEY }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/daily.js
       - name: Save
         run: |
           git config user.name "dip-radar-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add data
+          for f in data/live.json data/status.json; do [ -e "$f" ] && git add "$f"; done
           git diff --cached --quiet && exit 0
           git commit -m "Market check $(date -u +%FT%H:%MZ)"
           for i in 1 2 3 4 5; do
@@ -89,8 +91,17 @@ jobs:
           # Start the closing scan about 25 minutes later (it skips itself if the close is already saved).
           if { [ "$MARKET" = closed ] && [ "$hm" -ge 1255 ]; } || { [ "$MARKET" != open ] && [ "$hm" -ge 1600 ]; }; then
             if [ "$hm" -ge 1900 ]; then echo "Late evening: the scheduled closing scan will handle today."; exit 0; fi
-            echo "The market has closed. Starting the closing scan in about 25 minutes."
-            sleep 1500
+            # A fixed start time, 25 minutes after the close (16:25 New York time, or 13:25 on early-close days),
+            # so a newer run that replaces this waiting one still starts the scan on time. If that time passed
+            # more than 10 minutes ago, an earlier run already started it.
+            if [ "$hm" -lt 1600 ]; then at="13:25"; else at="16:25"; fi
+            target=$(TZ=America/New_York date -d "today $at" +%s)
+            now=$(date +%s)
+            if [ "$now" -gt $((target + 600)) ]; then echo "The closing scan was already started at $at New York time."; exit 0; fi
+            wait=$((target - now))
+            [ "$wait" -lt 60 ] && wait=60
+            echo "The market has closed. Starting the closing scan at about $at New York time."
+            sleep "$wait"
             dispatch daily-scan.yml
             exit $?
           fi

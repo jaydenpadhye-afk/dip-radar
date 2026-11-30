@@ -1,17 +1,24 @@
 name: Daily dip scan
 
+# The closing scan: saves the close and open of every S&P 500 stock (plus anything held or in pending
+# orders), confirms stock splits, runs the Pullback Bounce rules (engine.js) and opens one GitHub issue
+# with the orders for the next open (the owner gets a push from the GitHub app, about 1:30 PM PT).
+# The market-hours chain (live-scan.yml) starts it about 25 minutes after the close; the timers below
+# are the starter and backups.
 on:
   schedule:
-    # 21:30 UTC, Monday to Friday: after the US market closes (4pm New York time).
+    # 21:30 UTC, Monday to Friday: after the US market closes (1 PM PT / 4 PM New York time).
     - cron: "30 21 * * 1-5"
-    # Backup runs later the same evening. They stop straight away if the closing prices are already saved.
+    # Backup runs later the same evening. If the closing prices are already saved they only check that the
+    # alert went out. If fewer than 90% of prices came in, the alert waits for these; the last one
+    # (03:17 UTC) sends it anyway, with a note.
     - cron: "47 23 * * 1-5"
     - cron: "17 3 * * 2-6"
   workflow_dispatch: {}   # adds a "Run workflow" button for running it by hand
 
 permissions:
   contents: write   # save the new price data
-  issues: write     # open an alert issue for Generational dips
+  issues: write     # open the order alert issue
 
 concurrency:
   group: scans
@@ -28,7 +35,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Save closing prices and run the rules
+      - name: Save closing prices, run the rules, send the alert
         env:
           FINNHUB_KEY: ${{ secrets.FINNHUB_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

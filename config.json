@@ -1,28 +1,19 @@
 {
   "startDate": "2026-11-30",
   "credit": 10,
-  "startCash": {
-    "mega": 10000,
-    "gen": 10000
-  },
-  "window": 7,
-  "entryDrop": 10,
-  "entryCredits": 5,
-  "step": 5,
-  "stepCredits": 8,
-  "reCredits": 10,
-  "reStepCredits": 15,
-  "maxSteps": 4,
-  "recover": 10,
-  "mktMax": 2,
-  "indMax": 5,
-  "smallPct": 20,
-  "needProfit": true,
-  "maxDE": null,
-  "minCov": 3,
-  "minCovUtility": 2,
-  "genCredits": 20,
-  "flagDays": 30,
-  "avgDays": 30,
-  "belowAvg": 5
+  "startCash": 10000,
+  "costs": 0,
+  "rules": {
+    "trendDays": 200,
+    "dropDays": 5,
+    "dropMin": 5,
+    "rankDays": 5,
+    "slots": 10,
+    "maxNew": 3,
+    "exitGain": 5,
+    "maxDays": 20,
+    "minFill": 0.5,
+    "sellMargin": 0.97,
+    "buyMargin": 0.985
+  }
 }

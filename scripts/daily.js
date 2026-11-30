@@ -1,39 +1,39 @@
 /* Dip Radar scan. Two modes:
-   MODE=live  (every 15 min while the US market is open, .github/workflows/live-scan.yml)
-     Gets the current price of every S&P 500 stock and runs the rules, so Mega Dip can buy during
-     the day and Generational alerts go out within minutes. Saves only prices that matter:
-       p = prices the rules use (open ladders, safe stocks down enough to buy, their industry peers, SPY)
-       v = prices only for showing today's value of holdings and alerted stocks (dropped after the close)
+   MODE=live  (about every 15 min while the US market is open, .github/workflows/live-scan.yml)
+     Light: gets the current price (and today's open) of SPY, the stocks held and the stocks in pending orders
+     (about 15 Finnhub calls) and writes data/live.json, so the site can show today's fills and values.
+     Writes market=open|closed to $GITHUB_OUTPUT so the workflow knows whether to queue the next check.
    MODE=close (default, after the close, .github/workflows/daily-scan.yml, with backup runs later)
-     Saves every closing price, refreshes safety numbers weekly, saves the dated safety verdict,
-     checks the news of open ladders and holdings, and runs the rules once more. */
+     Saves the close and open of every current S&P 500 member (plus anything held or in pending orders),
+     confirms stock splits, runs the rules (engine.js) and posts the order alert as a GitHub issue.
+   Alert text: scripts/notify.js. Env for tests: FINNHUB_BASE, YAHOO_BASE, GITHUB_API_BASE, CALL_GAP_MS, NOW_MS, CLOSE_BUDGET_MS. */
 const fs = require('fs');
 const path = require('path');
 const E = require('../engine.js');
+const N = require('./notify.js');
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = process.env.DIP_ROOT || path.join(__dirname, '..');
 const KEY = process.env.FINNHUB_KEY;
 const MODE = process.env.MODE === 'live' ? 'live' : 'close';
 const BASE = process.env.FINNHUB_BASE || 'https://finnhub.io/api/v1/';
 const YAHOO = process.env.YAHOO_BASE || 'https://query1.finance.yahoo.com/v8/finance/chart/';
+const GH_API = (process.env.GITHUB_API_BASE || 'https://api.github.com').replace(/\/+$/, '');
 // Finnhub's free plan allows 60 calls a minute. One call every 1300 ms (including the call's own
 // time) is about 46 a minute, leaving room so a slow minute never trips the limit.
 const GAP = +(process.env.CALL_GAP_MS || 1300);
+const now = () => process.env.NOW_MS ? +process.env.NOW_MS : Date.now();
+// The closing scan stops fetching after this long (the job times out at 90 minutes). What is missing then counts as
+// missing: under 90% of prices, the alert waits for a backup run, which fetches only what is missing.
+const T0 = Date.now(), BUDGET = +(process.env.CLOSE_BUDGET_MS || 50 * 60e3);
+const overBudget = () => Date.now() - T0 > BUDGET;
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8')); } catch (e) { return d; } };
 const write = (f, v) => fs.writeFileSync(path.join(ROOT, f), JSON.stringify(v));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const nyDate = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 const nyTime = ms => new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'America/New_York', hour12: false }).slice(0, 5);
-const num = v => typeof v === 'number' && isFinite(v) ? v : null;
 const r2 = v => v == null ? null : Math.round(v * 100) / 100;
+const pos = v => typeof v === 'number' && isFinite(v) && v > 0 ? v : null;
 const addDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-
-// Headline phrases that suggest a company may be in real trouble. A match pauses automatic buys.
-// Only headlines are checked, and law-firm "investor alert" releases are ignored, since they use the
-// word "fraud" after almost every big drop.
-const DANGER = /\b(bankrupt(?:cy|cies)?|files? for (?:chapter (?:7|11)|bankruptcy)|chapter (?:7|11)|insolven(?:t|cy)|going[- ]concern|(?:to be|will be|faces?|facing|gets?|receives?) (?:a )?delist(?:ed|ing)?|delisting notice|(?:charged with|accused of|alleged|probe into|investigat\w* for) (?:accounting |securities )?fraud|fraud (?:charges|probe|investigation|allegations)|accounting (?:fraud|irregularit(?:y|ies)|scandal)|(?:earnings|financial) restatement|restates? (?:earnings|results|financials)|sec (?:charges|sues)|default(?:ed|s)? on (?:its |a |the )?(?:debt|loans?|bonds?|notes|payments?)|liquidation|ponzi|indicted|receivership)\b/i;
-const LAWFIRM = /class action|law firm|investors? who (?:lost|purchased|bought)|shareholder alert|investor alert|reminds (?:investors|shareholders)|on behalf of (?:investors|shareholders)|securities (?:fraud )?(?:lawsuit|litigation)|lead plaintiff|\bLLP\b|\bP\.?C\.?\b/i;
-const isDanger = h => { h = String(h || ''); return DANGER.test(h) && !LAWFIRM.test(h); };
 
 async function api(p) {
   for (let k = 0; k < 6; k++) {
@@ -45,7 +45,7 @@ async function api(p) {
     if (res && res.ok) { try { return await res.json(); } catch (e) { /* bad body: retry */ } }
     else if (res && res.status === 429) { console.log('Rate limited, waiting 30s'); await wait(30000); continue; }
     else if (res && res.status < 500) throw new Error('HTTP ' + res.status + ' for ' + p.split('?')[0]);
-    await wait(5000 * Math.pow(2, Math.min(k, 3))); // network error or server error: back off and retry
+    await wait(Math.min(5000 * Math.pow(2, Math.min(k, 3)), +(process.env.RETRY_MAX_MS || 1e9))); // network or server error: back off and retry
   }
   throw new Error('Gave up after several tries: ' + p.split('?')[0]);
 }
@@ -53,7 +53,7 @@ async function api(p) {
 async function marketOpen() {
   try { const m = await api('stock/market-status?exchange=US'); if (m && typeof m.isOpen === 'boolean') return m.isOpen; } catch (e) { console.log('market-status: ' + e.message); }
   // Fallback: weekday, 9:30 to 16:00 New York time.
-  const now = Date.now(), wd = new Date(now).toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short' }), tm = nyTime(now);
+  const t = now(), wd = new Date(t).toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short' }), tm = nyTime(t);
   return !['Sat', 'Sun'].includes(wd) && tm >= '09:30' && tm < '16:00';
 }
 
@@ -66,194 +66,194 @@ async function splitConfirmed(t, ratio) {
     const j = await res.json();
     const sp = (((j.chart || {}).result || [])[0] || {}).events;
     const list = Object.values((sp && sp.splits) || {});
-    return list.some(x => x && x.numerator > 0 && x.denominator > 0 && Date.now() - x.date * 1000 < 10 * 864e5 && Math.abs((x.denominator / x.numerator) / ratio - 1) < 0.03);
+    return list.some(x => x && x.numerator > 0 && x.denominator > 0 && now() - x.date * 1000 < 10 * 864e5 && Math.abs((x.denominator / x.numerator) / ratio - 1) < 0.03);
   } catch (e) { return false; }
+}
+
+// GitHub issue for the owner (the GitHub app sends a push because the body @mentions them).
+async function postIssue(owner, repo, title, body) {
+  try {
+    const r = await fetch(GH_API + '/repos/' + owner + '/' + repo + '/issues', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + process.env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', 'User-Agent': 'dip-radar' },
+      body: JSON.stringify({ title, body }), signal: AbortSignal.timeout(20000)
+    });
+    let number = null; try { number = (await r.json()).number || null; } catch (e) { /* no body */ }
+    return { ok: r.ok, status: r.status, number };
+  } catch (e) { return { ok: false, status: 0, error: e.message }; }
+}
+
+// Make every c and o array as long as dates (null where unknown).
+function align(prices) {
+  prices.o = prices.o || {}; prices.splits = prices.splits || {};
+  const n = prices.dates.length;
+  for (const k of ['c', 'o']) for (const t in prices[k]) { const a = prices[k][t]; while (a.length < n) a.push(null); if (a.length > n) a.length = n; }
+}
+
+async function liveScan(cfg, prices, status) {
+  const open = await marketOpen();
+  // Tell the workflow whether the market is open, so it knows whether to queue the next check.
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'market=' + (open ? 'open' : 'closed') + '\n');
+  if (!open) { console.log('Market is closed. Nothing to do.'); return; }
+  const t = now(), day = nyDate(t), tm = nyTime(t);
+  const R = E.run(prices, cfg, null);
+  const tickers = [...new Set(['SPY', ...Object.keys(R.pos), ...R.orders.map(o => o.t)])];
+  // Keep what an earlier check today already got (an open does not change; a failed quote keeps its last price).
+  const old = read('data/live.json', null), same = old && old.day === day;
+  const p = {}, o = {};
+  for (const s of tickers) {
+    try {
+      const q = await api('quote?symbol=' + encodeURIComponent(s));
+      if (!q || !q.t || nyDate(q.t * 1000) !== day) continue;
+      if (pos(q.c)) p[s] = r2(q.c);
+      if (pos(q.o)) o[s] = r2(q.o);
+    } catch (e) { console.log(s + ': ' + e.message); }
+    if (same && p[s] == null && pos((old.p || {})[s])) p[s] = old.p[s];
+    if (same && o[s] == null && pos((old.o || {})[s])) o[s] = old.o[s];
+  }
+  const checked = new Date(t).toISOString();
+  write('data/live.json', { day, tm, checked, p, o });
+  status.live = { day, tm, checked, n: Object.keys(p).length, of: tickers.length };
+  write('data/status.json', status);
+  console.log('Live prices at ' + day + ' ' + tm + ' New York time: ' + Object.keys(p).length + ' of ' + tickers.length + ' (' + tickers.join(' ') + ')');
+}
+
+async function closeScan(cfg, prices, info, status, alerted, sp) {
+  // The closing scan runs after the market closes; a run started by hand during the day would
+  // save mid-day prices as the close.
+  if (process.env.FORCE_CLOSE !== '1' && await marketOpen()) { console.log('The market is still open. The closing scan runs after 4 pm New York time (1 PM PT).'); return; }
+  const spy = await api('quote?symbol=SPY');
+  if (!spy || !spy.t) throw new Error('No SPY quote returned');
+  const day = nyDate(spy.t * 1000);
+  const before = E.run(prices, cfg, null);
+  const old = status.close || {};
+  const saved = old.day === day && old.filled >= 0.95 && prices.dates.includes(day);
+  let filled = saved ? old.filled : null, got = 0, of = 0;
+  if (saved) console.log('Closing prices for ' + day + ' are already saved. Checking the alert only.');
+  else {
+    let i = prices.dates.indexOf(day);
+    if (i < 0) {
+      prices.dates.push(day); prices.dates.sort(); i = prices.dates.indexOf(day);
+      for (const k of ['c', 'o']) for (const t in prices[k]) prices[k][t].splice(i, 0, null);
+    }
+    align(prices);
+    // Every current member, plus anything still held or in pending orders.
+    const tickers = [...new Set(['SPY', ...sp, ...Object.keys(before.pos), ...before.orders.map(o => o.t)])];
+    of = tickers.length;
+    const blank = () => prices.dates.map(() => null);
+    let late = false;
+    for (const t of tickers) {
+      const c = prices.c[t] || (prices.c[t] = blank()), o = prices.o[t] || (prices.o[t] = blank());
+      if (c[i] != null && o[i] != null) { got++; continue; } // a backup run only fetches what is missing
+      if (t !== 'SPY' && (late || overBudget())) { if (!late) console.log('Out of time: the rest count as missing; a backup run fetches them.'); late = true; if (c[i] != null) got++; continue; }
+      try {
+        const q = t === 'SPY' ? spy : await api('quote?symbol=' + encodeURIComponent(t));
+        if (!q || !q.t || !pos(q.c) || nyDate(q.t * 1000) !== day) continue;
+        c[i] = r2(q.c); if (pos(q.o)) o[i] = r2(q.o);
+        got++;
+      } catch (e) { console.log(t + ': ' + e.message); }
+    }
+    // Drop arrays that never got a price (e.g. a ticker that failed on its first day).
+    for (const t of Object.keys(prices.c)) if (!prices.c[t].some(v => v != null)) { delete prices.c[t]; delete prices.o[t]; }
+    for (const t of Object.keys(prices.o)) if (!prices.c[t]) delete prices.o[t];
+    filled = of ? got / of : 0;
+    console.log('Closing prices for ' + day + ': ' + got + ' of ' + of);
+    // Stock splits: a close that is exactly 1/2, 1/3, 2/3 ... of the one before, confirmed by Yahoo, is recorded.
+    // The engine then scales earlier prices so the rules see the true change. The last 5 saved days are checked,
+    // so a split Yahoo had not listed yet is picked up by a later scan.
+    for (const t in prices.c) {
+      const arr = prices.c[t];
+      for (let j = Math.max(1, i - 4); j <= i; j++) {
+        const ratio = E.splitRatio(E.prevClose(arr, j), arr[j]);
+        if (!ratio || (prices.splits[t] || []).some(x => x.day === prices.dates[j])) continue;
+        // rec: the close it was recorded at, when that is later than the split day (the engine keeps that past unchanged).
+        if (await splitConfirmed(t, ratio)) { (prices.splits[t] = prices.splits[t] || []).push(Object.assign({ day: prices.dates[j], ratio }, prices.dates[j] < day ? { rec: day } : {})); console.log('Stock split recorded for ' + t + ' on ' + prices.dates[j] + ': earlier prices x ' + ratio.toFixed(4)); }
+        else if (j === i) console.log('Possible split for ' + t + ' not confirmed; the rules make no decision on it today.');
+      }
+    }
+    // Names for the alert and the site: only companies never looked up.
+    let looked = 0;
+    for (const t of tickers.filter(t => t !== 'SPY' && !(info.s[t] && info.s[t].n))) {
+      if (looked++ >= 60 || overBudget()) break;
+      try { const pr = await api('stock/profile2?symbol=' + encodeURIComponent(t)); if (pr && pr.name) info.s[t] = { n: String(pr.name), ind: String(pr.finnhubIndustry || '') }; }
+      catch (e) { console.log(t + ' profile: ' + e.message); }
+    }
+    if (looked) info.updated = new Date(now()).toISOString();
+    write('data/prices.json', prices);
+    write('data/info.json', info);
+  }
+
+  // Run the rules on the saved closes and send the order alert.
+  const R = E.run(prices, cfg, null);
+  const note = await alert(R, cfg, info, alerted, day, filled);
+  status.close = Object.assign({ day, filled: filled == null ? null : Math.round(filled * 1000) / 1000, checked: new Date(now()).toISOString() },
+    saved ? { n: old.n, of: old.of } : { n: got, of }, { orders: R.last === day ? R.orders.length : null, alert: note });
+  write('data/status.json', status);
+  write('data/alerted.json', alerted);
+}
+
+// Posts the alert for decision day `day` once. Returns a short note for status.json.
+async function alert(R, cfg, info, alerted, day, filled) {
+  if (!R.started || R.last !== day) { console.log('No decision for ' + day + (R.started ? ' (no saved close for it)' : ' (before the start date ' + cfg.startDate + ')') + '.'); return 'none'; }
+  const lastBackup = now() >= Date.parse(addDays(day, 1) + 'T02:30:00Z');
+  if (filled != null && filled < 0.9 && !lastBackup) { console.log('Only ' + Math.round(filled * 100) + '% of closing prices so far; the alert waits for a backup run.'); return 'waiting'; }
+  const gh = process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY;
+  const [owner, repo] = gh ? process.env.GITHUB_REPOSITORY.split('/') : ['owner', 'repo'];
+  const site = 'https://' + owner + '.github.io/' + repo + '/';
+  await missedAlert(R, info, alerted, day, gh, owner, repo, site);
+  const key = N.orderKey(R.orders), prev = alerted[day];
+  console.log('Orders for ' + R.fillDay + ': ' + (key || 'none'));
+  if (prev && prev.key === key) return prev.issue ? 'posted' : 'none';
+  if (!R.orders.length && !(prev && prev.issue)) { alerted[day] = { key: '', issue: null, at: new Date(now()).toISOString() }; return 'none'; }
+  // At most one "Updated orders" issue per decision day, and only once the closing prices are complete (no later
+  // run fetches more) or on the last backup run, so one evening never sends a chain of updates.
+  if (prev && prev.issue && ((prev.updates || 0) >= 1 || (filled != null && filled < 0.95 && !lastBackup))) {
+    console.log('The orders changed since the alert, but ' + ((prev.updates || 0) >= 1 ? 'an update was already sent.' : 'more closing prices may still come in; the update waits for a later run.'));
+    return (prev.updates || 0) >= 1 ? 'posted' : 'update waiting';
+  }
+  const a = { orders: R.orders, info, owner, site, day, fillDay: R.fillDay, credit: R.credit, startCash: R.startCash, filled: filled != null && filled < 0.9 ? filled : null, previous: prev && prev.key };
+  const msg = prev && prev.issue ? N.buildUpdate(a) : N.buildAlert(a);
+  if (!gh) { console.log('No GITHUB_TOKEN/GITHUB_REPOSITORY, so the alert is only printed:\n' + msg.title + '\n\n' + msg.body); return 'not posted'; }
+  const r = await postIssue(owner, repo, msg.title, msg.body);
+  console.log((prev && prev.issue ? 'Update' : 'Alert') + ' issue "' + msg.title + '": HTTP ' + r.status + (r.number ? ' #' + r.number : ''));
+  if (!r.ok) return 'failed';
+  alerted[day] = { key, issue: r.number || true, at: new Date(now()).toISOString(), updates: prev && prev.issue ? (prev.updates || 0) + 1 : 0, first: prev && prev.issue ? prev.first || prev.issue : r.number || true };
+  return 'posted';
+}
+
+// The alert for the decision day before `day` never went out (every run that evening failed to post), but the
+// tracker filled its orders at the next open. Tell the owner once, so the tracker and their account do not drift.
+async function missedAlert(R, info, alerted, day, gh, owner, repo, site) {
+  const k = R.curve.findIndex(x => x.day === day), prevDay = k > 0 ? R.curve[k - 1].day : null;
+  if (!prevDay) return;
+  const rec = alerted[prevDay];
+  if (rec && (rec.issue || rec.key === '')) return; // posted, or there were no orders then
+  const fills = R.log.filter(e => e.decided === prevDay && e.day !== prevDay && (e.type === 'buy' || e.type === 'sell'));
+  if (!fills.length) return;
+  const msg = N.buildMissed({ fills, owner, site, day: prevDay, fillDay: fills[0].day, credit: R.credit, startCash: R.startCash });
+  if (!gh) { console.log('Missed alert (only printed):\n' + msg.title + '\n\n' + msg.body); return; }
+  const r = await postIssue(owner, repo, msg.title, msg.body);
+  console.log('Missed-alert issue "' + msg.title + '": HTTP ' + r.status + (r.number ? ' #' + r.number : ''));
+  if (r.ok) alerted[prevDay] = { key: N.orderKey(fills), issue: r.number || true, at: new Date(now()).toISOString(), missed: true };
 }
 
 async function main() {
   if (!KEY) throw new Error('FINNHUB_KEY secret is missing. Add it under Settings > Secrets and variables > Actions.');
   const cfg = read('config.json');
   const prices = read('data/prices.json', { dates: [], c: {} });
+  align(prices);
   const info = read('data/info.json', { updated: null, s: {} });
-  const intraday = read('data/intraday.json', {});
-  const news = read('data/news.json', {});
-  const decided = read('data/events.json', { events: [], passed: {} });
-  const alerted = read('data/alerted.json', {});
-  const flags = read('data/flags.json', {});
+  info.s = info.s || {};
   const status = read('data/status.json', {});
+  // Older status files were flat ({ mode, day, tm, filled, checked }): move them to the new shape.
+  if (status.mode) {
+    if (status.mode === 'close') status.close = { day: status.day, filled: status.filled, checked: status.checked };
+    else if (!status.live) status.live = { day: status.day, tm: status.tm, checked: status.checked };
+    for (const k of ['mode', 'day', 'tm', 'filled', 'checked']) delete status[k];
+  }
+  const alerted = read('data/alerted.json', {});
   const sp = fs.readFileSync(path.join(ROOT, 'sp500.txt'), 'utf8').split('\n').filter(l => l && !l.startsWith('#')).join(' ').trim().split(/\s+/);
-  const evs = decided.events || [];
-  const before = E.run(prices, info, cfg, evs, intraday, flags);
-  const heldBefore = t => !!(before.P.mega.pos[t] || before.P.gen.pos[t]);
-
-  let day, tm, filled = null;
-  if (MODE === 'live') {
-    const open = await marketOpen();
-    // Tell the workflow whether the market is open, so it knows whether to queue the next check.
-    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'market=' + (open ? 'open' : 'closed') + '\n');
-    if (!open) { console.log('Market is closed. Nothing to do.'); return; }
-    day = nyDate(Date.now()); tm = nyTime(Date.now());
-    if (!cfg.startDate) { console.log('Waiting for the first evening scan to set the start date.'); return; }
-    const q = {};
-    for (const t of ['SPY', ...sp]) {
-      try { const r = await api('quote?symbol=' + encodeURIComponent(t)); if (r && r.c && r.t && nyDate(r.t * 1000) === day) q[t] = r2(r.c); }
-      catch (e) { console.log(t + ': ' + e.message); }
-    }
-    console.log('Live prices at ' + day + ' ' + tm + ' New York time: ' + Object.keys(q).length + ' of ' + (sp.length + 1));
-    const keep = new Set(), view = new Set(), di = prices.dates.filter(d => d < day).length;
-    for (const t in q) {
-      if (t === 'SPY') continue;
-      const x = before.st[t];
-      if (x && x.ph === 'active') keep.add(t);
-      const d = E.dropFromHigh(prices.c[t], di, cfg.window, q[t]);
-      if ((!x || x.ph === 'idle') && before.safeNow(t) && d != null && d <= -cfg.entryDrop + 1e-6) {
-        keep.add(t);
-        const ind = info.s[t] && info.s[t].ind;
-        if (ind) for (const u in info.s) if (info.s[u].ind === ind && q[u] != null) keep.add(u);
-      }
-      if (heldBefore(t) || (x && x.ph === 'gen')) view.add(t);
-    }
-    if (keep.size && q.SPY != null) keep.add('SPY');
-    for (const t of keep) view.delete(t);
-    if (keep.size || view.size) {
-      const p = {}, v = {};
-      for (const t of keep) p[t] = q[t];
-      for (const t of view) v[t] = q[t];
-      (intraday[day] = intraday[day] || []).push(view.size ? { tm, p, v } : { tm, p });
-      console.log('Saved a check: ' + Math.max(0, keep.size - 1) + ' stocks for the rules, ' + view.size + ' for display.');
-    }
-  } else {
-    // The closing scan runs after the market closes; a run started by hand during the day would
-    // save mid-day prices as the close.
-    if (process.env.FORCE_CLOSE !== '1' && await marketOpen()) { console.log('The market is still open. The closing scan runs after 4 pm New York time.'); return; }
-    const spy = await api('quote?symbol=SPY');
-    if (!spy || !spy.t) throw new Error('No SPY quote returned');
-    day = nyDate(spy.t * 1000); tm = 'close';
-    if (status.mode === 'close' && status.day === day && status.filled >= 0.95) { console.log('Closing prices for ' + day + ' are already saved. Nothing to do.'); return; }
-    let i = prices.dates.indexOf(day);
-    if (i < 0) { prices.dates.push(day); prices.dates.sort(); i = prices.dates.indexOf(day); for (const t in prices.c) prices.c[t].splice(i, 0, null); }
-    // Every current member, plus any former member that is still held or on an open ladder.
-    const tickers = [...new Set(['SPY', ...sp, ...Object.keys(prices.c).filter(t => heldBefore(t) || (before.st[t] && before.st[t].ph === 'active'))])];
-    let got = 0;
-    for (const t of tickers) {
-      try {
-        const q = t === 'SPY' ? spy : await api('quote?symbol=' + encodeURIComponent(t));
-        if (!q || !q.t || !q.c) continue;
-        const arr = prices.c[t] || (prices.c[t] = prices.dates.map(() => null));
-        if (nyDate(q.t * 1000) === day) { arr[i] = r2(q.c); got++; }
-      } catch (e) { console.log(t + ': ' + e.message); }
-    }
-    filled = got / tickers.length;
-    console.log('Closing prices for ' + day + ': ' + got + ' of ' + tickers.length);
-    // Display-only prices are not needed once a day has its close.
-    for (const d in intraday) if (d <= day) for (const pt of intraday[d]) delete pt.v;
-    // Stock splits: when today's close is exactly 1/2, 1/3, 2/3 ... of the last one and Yahoo confirms
-    // a split, record it. The engine then scales earlier prices so the rules see the true change.
-    prices.splits = prices.splits || {};
-    for (const t in prices.c) {
-      const arr = prices.c[t], ratio = E.splitRatio(E.prevClose(arr, i), arr[i]);
-      if (!ratio || (prices.splits[t] || []).some(x => x.day === day)) continue;
-      if (await splitConfirmed(t, ratio)) { (prices.splits[t] = prices.splits[t] || []).push({ day, ratio }); console.log('Stock split recorded for ' + t + ': earlier prices x ' + ratio.toFixed(4)); }
-      else console.log('Possible split for ' + t + ' not confirmed; the rules ignore today\'s price for it.');
-    }
-    if (!cfg.startDate) { cfg.startDate = day; fs.writeFileSync(path.join(ROOT, 'config.json'), JSON.stringify(cfg, null, 2) + '\n'); }
-
-    // Weekly safety numbers (also fills in any company we have never looked up).
-    const stale = !info.updated || (Date.now() - Date.parse(info.updated)) > 6 * 864e5;
-    for (const t of sp.filter(t => stale || !info.s[t])) {
-      try {
-        const old = info.s[t] || {};
-        let n = old.n, ind = old.ind;
-        if (!n) { const pr = await api('stock/profile2?symbol=' + encodeURIComponent(t)); n = String(pr.name || t); ind = String(pr.finnhubIndustry || ''); }
-        const m = (await api('stock/metric?symbol=' + encodeURIComponent(t) + '&metric=all')).metric || {};
-        const cap = num(m.marketCapitalization);
-        info.s[t] = { n, ind, cap: cap == null ? null : Math.round(cap / 100) / 10, de: r2(num(m['totalDebt/totalEquityAnnual'])), pm: r2(num(m.netProfitMarginTTM)), cov: r2(num(m.netInterestCoverageAnnual)) };
-      } catch (e) { console.log(t + ' info: ' + e.message); }
-    }
-    if (stale) info.updated = new Date().toISOString();
-    for (const t in info.s) if (!sp.includes(t)) info.s[t].gone = true; else delete info.s[t].gone;
-    // Save today's safety verdict with its date, so later refreshes never change past decisions.
-    const list = E.safeList(info, cfg), vs = info.verdicts = info.verdicts || [];
-    if (!vs.length || vs[vs.length - 1].safe !== list) vs.push({ day, tm: 'close', safe: list });
-  }
-
-  // News check before buying. Danger words pause automatic buys for that stock.
-  const from = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), to = new Date().toISOString().slice(0, 10);
-  const newFlags = [];
-  const getNews = async t => {
-    if (news[t] && news[t].day === day) return;
-    try {
-      const n = await api('company-news?symbol=' + encodeURIComponent(t) + '&from=' + from + '&to=' + to);
-      const all = Array.isArray(n) ? n : [];
-      news[t] = { day, items: all.slice(0, 6).map(a => ({ h: String(a.headline || ''), u: String(a.url || ''), s: String(a.source || ''), d: a.datetime ? nyDate(a.datetime * 1000) : '' })) };
-      const bad = all.find(a => isDanger(a.headline));
-      if (bad && !E.flagged(flags, t, day, tm)) {
-        const word = String(bad.headline).match(DANGER)[0].toLowerCase();
-        const list = Array.isArray(flags[t]) ? flags[t] : flags[t] ? [flags[t]] : [];
-        list.push({ day, tm, until: addDays(day, cfg.flagDays || 30), word, h: String(bad.headline || ''), u: String(bad.url || '') });
-        flags[t] = list; newFlags.push(t);
-      }
-    } catch (e) { console.log(t + ' news: ' + e.message); }
-  };
-  const pre = E.run(prices, info, cfg, evs, intraday, flags);
-  const held = t => !!(pre.P.mega.pos[t] || pre.P.gen.pos[t]);
-  // Live checks only look up news for stocks being bought right now (keeps each check short);
-  // the evening scan also checks every open ladder and holding once a day.
-  const watch = new Set(pre.P.mega.log.filter(l => l.day === day && l.tm === tm && l.type === 'buy').map(l => l.t));
-  if (MODE === 'close') { for (const t in pre.st) if (pre.st[t].ph === 'active') watch.add(t); for (const p of ['mega', 'gen']) for (const t in pre.P[p].pos) watch.add(t); }
-  for (const t of watch) await getNews(t);
-
-  // Run the rules and act on anything new from this check.
-  const res = E.run(prices, info, cfg, evs, intraday, flags);
-  const newBuys = res.P.mega.log.filter(l => l.day === day && l.tm === tm && l.type === 'buy').map(l => l.t);
-  const newGen = res.alerts.filter(a => a.day === day && !alerted[a.t + ':' + a.day]);
-  for (const a of newGen) await getNews(a.t);
-  if (newFlags.length) console.log('Paused by news: ' + newFlags.map(t => t + ' (' + flags[t][flags[t].length - 1].word + ')').join(', '));
-  console.log('Mega Dip buys: ' + (newBuys.join(', ') || 'none') + '. Generational alerts: ' + (newGen.map(a => a.t).join(', ') || 'none'));
-
-  const gh = process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY;
-  const [owner, repo] = gh ? process.env.GITHUB_REPOSITORY.split('/') : [];
-  const site = gh ? 'https://' + owner + '.github.io/' + repo + '/' : '';
-  const when = (d, t) => {
-    if (t === 'close') return 'at the close on ' + d;
-    // The check time is New York time; also show it on the owner's clock (Mexico City).
-    const [h, m] = String(t).split(':').map(Number);
-    let at = null;
-    for (const off of [4, 5]) { const c = Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), h + off, m); if (nyTime(c) === t) { at = c; break; } }
-    const fmt = tz => new Date(at).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
-    return at == null ? 'at ' + t + ' New York time on ' + d : 'at ' + fmt('America/New_York') + ' New York time (' + fmt('America/Mexico_City') + ' Mexico City time) on ' + d;
-  };
-  const postIssue = async (title, body) => {
-    const r = await fetch('https://api.github.com/repos/' + owner + '/' + repo + '/issues', {
-      method: 'POST', headers: { Authorization: 'Bearer ' + process.env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, body })
-    });
-    return r;
-  };
-  if (gh) {
-    for (const a of newGen) {
-      const name = (info.s[a.t] && info.s[a.t].n) || a.t;
-      const heads = ((news[a.t] && news[a.t].items) || []).map(x => '- ' + x.h + (x.s ? ' (' + x.s + ')' : '')).join('\n') || '- No headlines in the past week.';
-      const body = '@' + owner + ' **' + name + ' (' + a.t + ')** is down **' + (-a.drop).toFixed(1) + '%** from its recent high. Mega Dip has made all ' + cfg.maxSteps + ' extra buys and has stopped buying it.\n\n' +
-        'Last price: **$' + a.price.toFixed(2) + '** ' + when(a.day, a.tm) + '.\n\n' +
-        'This could be a bargain or a company in real trouble. Read the headlines below, then open Dip Radar and tap **Buy** or **Pass** on the Today screen: ' + site + '\n\n**Recent headlines**\n' + heads + '\n\n_Practice money only. No real shares are bought or sold._';
-      const r = await postIssue('Decision needed: ' + name + ' (' + a.t + ') is down ' + (-a.drop).toFixed(1) + '%', body);
-      console.log('Alert issue for ' + a.t + ': HTTP ' + r.status);
-      if (r.ok) alerted[a.t + ':' + a.day] = true;
-    }
-    // Tell the owner if a stock they hold has danger words in its news.
-    for (const t of newFlags.filter(held)) {
-      const f = flags[t][flags[t].length - 1], name = (info.s[t] && info.s[t].n) || t;
-      const where = ['mega', 'gen'].filter(p => pre.P[p].pos[t]).map(p => p === 'mega' ? 'Mega Dip' : 'Generational').join(' and ');
-      const body = '@' + owner + ' A headline about **' + name + ' (' + t + ')** says **"' + f.word + '"**:\n\n> ' + f.h + (f.u ? '\n> ' + f.u : '') + '\n\n' +
-        'You own this stock in your ' + where + ' portfolio. Automatic buys of it are paused until ' + f.until + '. This is a keyword match, so read the story first. If the company itself looks broken, you can sell it in Dip Radar: ' + site + '\n\n_Practice money only. No real shares are bought or sold._';
-      const r = await postIssue('News warning: a headline about ' + name + ' (' + t + ') says "' + f.word + '"', body);
-      console.log('News warning issue for ' + t + ': HTTP ' + r.status);
-    }
-  }
-  write('data/flags.json', flags);
-  if (MODE === 'close') { write('data/prices.json', prices); write('data/info.json', info); }
-  write('data/intraday.json', intraday); write('data/news.json', news); write('data/alerted.json', alerted);
-  write('data/status.json', Object.assign({ checked: new Date().toISOString(), mode: MODE, day, tm }, filled != null ? { filled: Math.round(filled * 1000) / 1000 } : {}));
+  if (MODE === 'live') await liveScan(cfg, prices, status);
+  else await closeScan(cfg, prices, info, status, alerted, sp);
 }
-main().catch(e => { console.error(e.message); process.exit(1); });
+if (require.main === module) main().catch(e => { console.error(e.message); process.exit(1); });
+module.exports = { align };

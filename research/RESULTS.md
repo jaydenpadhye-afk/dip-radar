@@ -3,6 +3,24 @@
 Judge's report, 30 November 2026. Every number below was re-run with the shared backtester (`research/backtest.js`)
 under identical settings. Prices are adjusted for splits and dividends; the incomplete last day (2026-11-30) is dropped.
 
+## Audit corrections (30 November 2026, read these first)
+
+An audit of this report found mistakes. Where the text below disagrees with this section, this section wins.
+
+- **The membership probe missed MRNA.** Moderna only joined the S&P 500 around 2021-07-21, but the probe let the
+  rules buy it before that. With MRNA blocked before its join date, the 10-year probe result is **16.0% a year,
+  worst drop -37%, Sharpe 0.77**, against SPY's **14.5%, -34%, 0.84**. So the line "over all 10 years it was still
+  ahead of SPY (18.9% vs 14.5%)" is **withdrawn**: it earned a little more than SPY with deeper drops and a lower
+  Sharpe ratio, which is not "ahead".
+- **All of the TRAIN period's (2017-2021) lead over SPY came from 2020.**
+- **Random picks did as well.** With the same exits (+5% or 20 days) and the same slots, picking candidates at random
+  instead of "biggest 5-day fall first" made **10.7% +/- 3.5 a year** after the membership correction, about the
+  same as the signal. The ranking is not shown to add anything.
+- **"Every neighbour beats today's rules" is false for a few neighbouring settings.** Most do, not all.
+- **Realistic expectation:** results like SPY or worse, with deeper drops. The rules are a disciplined way to trade
+  (every trade ends within about 4 weeks, and they beat the old Mega Dip rules on equal terms), not a proven edge.
+  Practice first.
+
 ---
 
 ## 1. For the owner: the short version
