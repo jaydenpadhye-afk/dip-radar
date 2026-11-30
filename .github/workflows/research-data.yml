@@ -1,0 +1,38 @@
+name: Research data (10 years)
+
+# Research only, run by hand: downloads about 10 years of daily prices so trading rules can be
+# tested on many kinds of markets. Saves to the research-data branch; main is never changed.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: research-data
+  cancel-in-progress: false
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Download
+        run: node scripts/research-data.js
+      - name: Save to the research-data branch
+        run: |
+          git config user.name "dip-radar-bot"
+          git config user.email "actions@users.noreply.github.com"
+          cp research/history.json.gz /tmp/history.json.gz
+          git checkout --orphan research-data-new
+          git rm -rq --cached . && git clean -fdq -e node_modules
+          mkdir -p research && cp /tmp/history.json.gz research/history.json.gz
+          git add research/history.json.gz
+          git commit -qm "Research price history $(date -u +%F)"
+          git push -f origin research-data-new:research-data

@@ -171,11 +171,11 @@
       pf.log.push({ day, tm, t, type: 'buy', credits, amount: cost, price, why });
       return true;
     }
-    function sell(p, t, price, day, tm) {
+    function sell(p, t, price, day, tm, why) {
       const q = P[p].pos[t]; if (!q || !(price > 0)) return;
       const value = q.sh * price;
       P[p].cash += value;
-      P[p].log.push({ day, tm, t, type: 'sell', amount: value, cost: q.cost, price, gain: (value / q.cost - 1) * 100, why: 'Sold by you' });
+      P[p].log.push({ day, tm, t, type: 'sell', amount: value, cost: q.cost, price, gain: (value / q.cost - 1) * 100, why: why || 'Sold by you', auto: !!why });
       delete P[p].pos[t];
     }
 
@@ -212,6 +212,19 @@
           const price = pt.get(t);
           if (price == null) continue;
           const x = st[t] || (st[t] = { ph: 'idle' });
+          // Automatic sell (cfg.sell): sell the whole Mega Dip position once the dip has recovered.
+          //   { peak: true }  -> back at the 7-day high it fell from when it was first bought
+          //   { gain: N }     -> N% above the average price paid
+          const q = cfg.sell && P.mega.pos[t];
+          if (q && x.peak && (x.ph === 'active' || x.ph === 'gen') && !(prevClose(C[t], wi) && splitRatio(prevClose(C[t], wi), price))) {
+            const avgPaid = q.cost / q.sh;
+            const target = cfg.sell.peak ? x.peak : cfg.sell.gain != null ? avgPaid * (1 + cfg.sell.gain / 100) : null;
+            if (target != null && price >= target - 1e-6) {
+              sell('mega', t, price, day, tm, cfg.sell.peak ? 'Sold: back at its old high' : 'Sold: ' + cfg.sell.gain + '% above the average price paid');
+              st[t] = { ph: 'idle', coolUntil: i + (cfg.window || 0) };
+              continue;
+            }
+          }
           if (x.ph === 'gen') continue;
           const d = dropAt(t, price);
           const wouldAct = x.ph === 'active' ? (price <= x.last * (1 - cfg.step / 100) + 1e-6 || (x.armed && price <= x.low + 1e-6)) : (isSafe(t) && d != null && d <= -cfg.entryDrop + 1e-6);
